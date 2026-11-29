@@ -139,23 +139,26 @@ jobs:
       - name: Integrate NoMount
         env:
           KERNEL_SRC: ${{ github.workspace }}/common
-          KERNEL_VERSION: "6.1"
         run: |
+          set -e
           echo "📦 NoMount entegrasyonu başlatılıyor..."
 
-          curl -fL \
-            https://raw.githubusercontent.com/Bosyaf/Kernel-Action/main/nomount.sh \
-            -o /tmp/nomount.sh
+          cd "$KERNEL_SRC"
 
-          chmod +x /tmp/nomount.sh
-          bash /tmp/nomount.sh
+          curl -fsSL \
+            https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh \
+            -o /tmp/nomount_setup.sh
 
-          echo "🔍 NoMount dosyaları kontrol ediliyor..."
+          bash /tmp/nomount_setup.sh
 
-          test -f "$KERNEL_SRC/fs/nomount.c"
-          test -f "$KERNEL_SRC/fs/nomount.h"
+          echo "🔍 NoMount entegrasyonu kontrol ediliyor..."
 
-          echo "✅ NoMount kaynak dosyaları mevcut!"    
+          test -d fs/nomount
+          test -f fs/nomount/nomount.c
+          grep -q "CONFIG_NOMOUNT" fs/Kconfig
+          grep -q "nomount" fs/Makefile
+
+          echo "✅ NoMount kaynak entegrasyonu tamamlandı."    
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
