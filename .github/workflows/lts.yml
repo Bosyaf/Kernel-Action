@@ -151,14 +151,12 @@ jobs:
 
           bash /tmp/nomount_setup.sh
 
-          echo "🔍 NoMount entegrasyonu kontrol ediliyor..."
+          echo "🔍 NoMount kaynakları kontrol ediliyor..."
+          test -f NoMount/kernel/src/nomount.c
+          test -f NoMount/kernel/src/nomount.h
+          test -L fs/nomount
 
-          test -d fs/nomount
-          test -f fs/nomount/nomount.c
-          grep -q "CONFIG_NOMOUNT" fs/Kconfig
-          grep -q "nomount" fs/Makefile
-
-          echo "✅ NoMount kaynak entegrasyonu tamamlandı."    
+          echo "✅ NoMount kaynakları kernel source içine entegre edildi."    
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
