@@ -1,38 +1,61 @@
-name: Build Houji Kernel (Python Script)
+name: Build SM8650 Houji GKI 6.1
 
 on:
-  workflow_dispatch: # Actions sekmesinden manuel başlatmak için
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Boş Alan Aç (Runner şişmesin diye)
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc "/usr/local/share/boost" "$AGENT_TOOLSDIRECTORY"
+      - name: Maksimum Disk Alanı Aç (~75 GB)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false # Script container kullanıyorsa lazım olabilir
+          swap-storage: true
 
-      - name: Gerekli Linux ve Python Paketlerini Kur
+      - name: Gerekli Araçları (repo, podman, derleyiciler) Kur
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
           git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool \
           libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
-          rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 python3-pip python-is-python3 lld llvm
+          rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 python3-pip python-is-python3 \
+          lld llvm podman repo
 
-      - name: Kernel Reposunu İndir
-        run: |
-          git clone --depth=1 --recursive -b 6.1 https://github.com/ninthcj/SM8650-houji.git kernel
+          # Git kimliği (Script repo sync veya git am yaparken hata vermemesi için şart)
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
 
-      - name: Python Build Scriptini Çalıştır
-        working-directory: ${{ github.workspace }}/kernel
+      - name: Builder Reposunu İndir
         run: |
-          chmod +x build-kernel-6.1.py
-          python3 build-kernel-6.1.py
+          git clone -b 6.1 https://github.com/ninthcj/SM8650-houji.git builder
+
+      - name: Script Yardım Menüsünü Göster ve Derlemeyi Başlat
+        working-directory: ${{ github.workspace }}/builder
+        run: |
+          # Hangi parametreleri aldığını logda görmek için:
+          python3 build-kernel-6.1.py --help
+
+          # Scriptin istediği klasörleri oluşturuyoruz:
+          mkdir -p ${{ github.workspace }}/rom_dir
+          mkdir -p ${{ github.workspace }}/work_dir
+
+          # Scripti gerekli argümanlarla çalıştırıyoruz:
+          python3 build-kernel-6.1.py \
+            --work-dir ${{ github.workspace }}/work_dir \
+            --jobs $(nproc --all) \
+            ${{ github.workspace }}/rom_dir
 
       - name: Çıkan Dosyaları Yükle (Artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: Kernel-Ciktilari
+          name: Houji-6.1-Kernel-Output
           path: |
-            kernel/**/*.zip
-            kernel/out/arch/arm64/boot/Image*
+            ${{ github.workspace }}/rom_dir/**
+            ${{ github.workspace }}/work_dir/**/dist/*.img
+            ${{ github.workspace }}/work_dir/**/Image*
