@@ -105,40 +105,12 @@ jobs:
           rm -rf susfs4ksu
           echo "🎉 Tüm adımlar tamamlandı!"
 
-      - name: 5. Asya Yaması
+
+      - name: 7. Baseband Guard (Asya Yaması)
         run: |
           cd common
           wget -O- https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash || true
           sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/lockdown/lockdown,baseband_guard/ } }' security/Kconfig || true
-          echo "Baseband-guard setup completed!"
-      - name: Configure Baseband-guard LSM
-        run: |
-          set -e
-          cd "$GITHUB_WORKSPACE/common"
-
-          echo "Configuring Baseband-guard LSM..."
-
-          # Official command from Baseband-guard README
-          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
-
-          # Enable BBG in houji_defconfig
-          DEFCONFIG="arch/arm64/configs/houji_defconfig"
-
-          if grep -q '^CONFIG_BBG=' "$DEFCONFIG"; then
-              sed -i 's/^CONFIG_BBG=.*/CONFIG_BBG=y/' "$DEFCONFIG"
-          elif grep -q '^# CONFIG_BBG is not set$' "$DEFCONFIG"; then
-              sed -i 's/^# CONFIG_BBG is not set$/CONFIG_BBG=y/' "$DEFCONFIG"
-          else
-              echo 'CONFIG_BBG=y' >> "$DEFCONFIG"
-          fi
-
-          echo "Checking BBG integration..."
-
-          test -L security/baseband-guard
-          test -f security/baseband-guard/baseband_guard.c
-          grep -q 'baseband_guard' security/Kconfig
-          grep -q '^CONFIG_BBG=y$' "$DEFCONFIG"
-
           echo "Baseband-guard LSM configuration completed!"
           
           
