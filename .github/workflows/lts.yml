@@ -135,28 +135,52 @@ jobs:
               rm -f patch_log.txt
             fi
           done
-
-      - name: Integrate NoMount
-        env:
-          KERNEL_SRC: ${{ github.workspace }}/common
+    
+      - name: Install Baseband-guard
         run: |
           set -e
-          echo "📦 NoMount entegrasyonu başlatılıyor..."
+          cd "$GITHUB_WORKSPACE/common"
 
-          cd "$KERNEL_SRC"
+          echo "Installing official Baseband-guard setup..."
 
           curl -fsSL \
-            https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh \
-            -o /tmp/nomount_setup.sh
+            https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh \
+            -o /tmp/bbg-setup.sh
 
-          bash /tmp/nomount_setup.sh
+          bash /tmp/bbg-setup.sh
 
-          echo "🔍 NoMount kaynakları kontrol ediliyor..."
-          test -f NoMount/kernel/src/nomount.c
-          test -f NoMount/kernel/src/nomount.h
-          test -L fs/nomount
+          echo "Baseband-guard setup completed!"
+ 
+      - name: Configure Baseband-guard LSM
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/common"
 
-          echo "✅ NoMount kaynakları kernel source içine entegre edildi."    
+          echo "Configuring Baseband-guard LSM..."
+
+          # Official command from Baseband-guard README
+          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
+
+          # Enable BBG in houji_defconfig
+          DEFCONFIG="arch/arm64/configs/houji_defconfig"
+
+          if grep -q '^CONFIG_BBG=' "$DEFCONFIG"; then
+              sed -i 's/^CONFIG_BBG=.*/CONFIG_BBG=y/' "$DEFCONFIG"
+          elif grep -q '^# CONFIG_BBG is not set$' "$DEFCONFIG"; then
+              sed -i 's/^# CONFIG_BBG is not set$/CONFIG_BBG=y/' "$DEFCONFIG"
+          else
+              echo 'CONFIG_BBG=y' >> "$DEFCONFIG"
+          fi
+
+          echo "Checking BBG integration..."
+
+          test -L security/baseband-guard
+          test -f security/baseband-guard/baseband_guard.c
+          grep -q 'baseband_guard' security/Kconfig
+          grep -q '^CONFIG_BBG=y$' "$DEFCONFIG"
+
+          echo "Baseband-guard LSM configuration completed!"
+          
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
