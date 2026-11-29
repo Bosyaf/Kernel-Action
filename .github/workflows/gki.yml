@@ -1,51 +1,38 @@
-name: Test Clang Download
+name: Build Houji Kernel (Python Script)
 
 on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
+  workflow_dispatch: # Actions sekmesinden manuel başlatmak için
 
 jobs:
-  download:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-
+  build:
+    runs-on: ubuntu-22.04
     steps:
-      - name: Download Clang
-        shell: bash
+      - name: Boş Alan Aç (Runner şişmesin diye)
         run: |
-          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc "/usr/local/share/boost" "$AGENT_TOOLSDIRECTORY"
 
-          URL="https://kota.klozz.dev/downloads/Yuki-Clang-24.0.0-20261113.tar.zst"
-          FILE="$RUNNER_TEMP/clang.tar.zst"
-          HEADERS="$RUNNER_TEMP/headers.txt"
+      - name: Gerekli Linux ve Python Paketlerini Kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+          git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool \
+          libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
+          rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 python3-pip python-is-python3 lld llvm
 
-          echo "Starting download"
+      - name: Kernel Reposunu İndir
+        run: |
+          git clone --depth=1 --recursive -b 6.1 https://github.com/ninthcj/SM8650-houji.git kernel
 
-          if curl -fL \
-            --connect-timeout 30 \
-            --max-time 900 \
-            -D "$HEADERS" \
-            -o "$FILE" \
-            "$URL"; then
-            echo "DOWNLOAD SUCCESS"
-          else
-            echo "DOWNLOAD FAILED"
-            cat "$HEADERS" || true
-            exit 1
-          fi
+      - name: Python Build Scriptini Çalıştır
+        working-directory: ${{ github.workspace }}/kernel
+        run: |
+          chmod +x build-kernel-6.1.py
+          python3 build-kernel-6.1.py
 
-          echo "Response headers"
-          cat "$HEADERS"
-
-          echo "Downloaded file"
-          ls -lh "$FILE"
-          file "$FILE"
-
-          echo "Checking archive"
-          zstd -t "$FILE"
-          tar --zstd -tf "$FILE" > "$RUNNER_TEMP/contents.txt"
-          head -n 20 "$RUNNER_TEMP/contents.txt"
-
-          echo "SUCCESS - Download and archive checks passed"
+      - name: Çıkan Dosyaları Yükle (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kernel-Ciktilari
+          path: |
+            kernel/**/*.zip
+            kernel/out/arch/arm64/boot/Image*
