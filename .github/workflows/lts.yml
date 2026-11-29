@@ -66,7 +66,6 @@ jobs:
           done
           echo "✅ Arşiv eksiksiz indirildi ve doğrulandı!"
 
-          # İndirme bittiği için WARP'ı kapatıyoruz (Boşuna RAM/CPU harcamasın)
           warp-cli --accept-tos disconnect || true
 
           echo "📦 Arşiv Çıkarılıyor..."
@@ -74,10 +73,94 @@ jobs:
           tar -I zstd -xf clang.tar.zst -C $GITHUB_WORKSPACE/clang-yuki
           rm -f clang.tar.zst
 
-          # Symlink (kısayol) veya normal dosya fark etmeksizin bin/clang yolunu bul:
+          echo "🔧 GLIBC_2.44 Uyumluluk Yaması Uygulanıyor..."
+          python3 - "$GITHUB_WORKSPACE/clang-yuki" << 'EOF'
+          import os, sys, struct
+
+          def elf_hash(name: bytes) -> int:
+              h = 0
+              for b in name:
+                  h = ((h << 4) + b) & 0xFFFFFFFF
+                  g = h & 0xF0000000
+                  if g: h ^= (g >> 24)
+                  h &= ~g & 0xFFFFFFFF
+              return h
+
+          def patch_elf(path):
+              try:
+                  with open(path, 'rb') as f:
+                      if f.read(6) != b'\x7fELF\x02\x01': return
+                      f.seek(0)
+                      data = bytearray(f.read())
+              except Exception: return
+
+              e_shoff = struct.unpack_from('<Q', data, 40)[0]
+              e_shentsize, e_shnum = struct.unpack_from('<HH', data, 58)
+              if not e_shoff or not e_shnum: return
+
+              sections = [struct.unpack_from('<IIQQQQIIQQ', data, e_shoff + i * e_shentsize) for i in range(e_shnum)]
+              dynsym = next((s for s in sections if s[1] == 11), None)
+              versym = next((s for s in sections if s[1] == 0x6fffffff), None)
+              verneed = next((s for s in sections if s[1] == 0x6ffffffe), None)
+              if not (dynsym and versym and verneed): return
+
+              dynstr_sec = sections[dynsym[6]]
+              dynstr = data[dynstr_sec[4]:dynstr_sec[4] + dynstr_sec[5]]
+              get_str = lambda off: bytes(dynstr[off:dynstr.find(b'\x00', off)])
+
+              fb_ver = b'GLIBC_2.2.5'
+              fb_idx = dynstr.find(b'\x00' + fb_ver + b'\x00')
+              fb_off = fb_idx + 1 if fb_idx != -1 else -1
+              fb_hash = elf_hash(fb_ver)
+
+              modified, bad_idx = False, set()
+              pos, vn_end = verneed[4], verneed[4] + verneed[5]
+              while pos < vn_end:
+                  _, vn_cnt, _, vn_aux, vn_next = struct.unpack_from('<HHIII', data, pos)
+                  apos = pos + vn_aux
+                  for _ in range(vn_cnt):
+                      v_hash, v_flags, v_other, v_name, v_next = struct.unpack_from('<IHHII', data, apos)
+                      vstr = get_str(v_name).decode('ascii', errors='ignore')
+                      if (vstr.startswith('GLIBC_2.') and vstr.split('.')[1].isdigit() and int(vstr.split('.')[1]) > 35) or \
+                         (vstr.startswith('GLIBCXX_3.4.') and vstr.split('.')[2].isdigit() and int(vstr.split('.')[2]) > 30):
+                          bad_idx.add(v_other & 0x7fff)
+                          struct.pack_into('<H', data, apos + 4, v_flags | 0x2)
+                          if fb_off != -1 and vstr.startswith('GLIBC_'):
+                              struct.pack_into('<I', data, apos, fb_hash)
+                              struct.pack_into('<I', data, apos + 8, fb_off)
+                          modified = True
+                      if not v_next: break
+                      apos += v_next
+                  if not vn_next: break
+                  pos += vn_next
+
+              vs_off, ds_off = versym[4], dynsym[4]
+              for i in range(versym[5] // 2):
+                  v = struct.unpack_from('<H', data, vs_off + i * 2)[0]
+                  st_name = struct.unpack_from('<I', data, ds_off + i * 24)[0]
+                  sname = get_str(st_name)
+                  if sname.startswith(b'__isoc23_'):
+                      struct.pack_into('<I', data, ds_off + i * 24, st_name + 9)
+                      struct.pack_into('<H', data, vs_off + i * 2, 1)
+                      modified = True
+                  elif (v & 0x7fff) in bad_idx:
+                      struct.pack_into('<H', data, vs_off + i * 2, 1)
+                      modified = True
+
+              if modified:
+                  os.chmod(path, 0o755)
+                  with open(path, 'wb') as f: f.write(data)
+
+          for root, _, files in os.walk(sys.argv[1]):
+              for fn in files:
+                  p = os.path.join(root, fn)
+                  if not os.path.islink(p) and os.path.isfile(p):
+                      patch_elf(p)
+          EOF
+
           CLANG_BIN=$(dirname "$(find "$GITHUB_WORKSPACE/clang-yuki" -path "*/bin/clang" | head -n 1)")
           echo "$CLANG_BIN" >> $GITHUB_PATH
-          echo "✅ Yuki Clang İndirildi ve PATH'e eklendi: $CLANG_BIN"
+          echo "✅ Yuki Clang İndirildi, Yamalandı ve PATH'e eklendi: $CLANG_BIN"
           "$CLANG_BIN/clang" --version
       - name: 2. Kaynakları Çek
         run: |
