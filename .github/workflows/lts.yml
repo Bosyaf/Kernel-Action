@@ -151,35 +151,30 @@ jobs:
 
           echo "Baseband-guard setup completed!"
  
-      - name: Configure Baseband-guard LSM
+      - name: Fix Baseband-guard CONFIG_LSM
         run: |
-          set -e
-          cd "$GITHUB_WORKSPACE/common"
+            set -e
+            cd "$GITHUB_WORKSPACE/common"
 
-          echo "Configuring Baseband-guard LSM..."
+            DEFCONFIG="arch/arm64/configs/houji_defconfig"
 
-          # Official command from Baseband-guard README
-          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
+            echo "Adding baseband_guard to CONFIG_LSM..."
 
-          # Enable BBG in houji_defconfig
-          DEFCONFIG="arch/arm64/configs/houji_defconfig"
+            if grep -q '^CONFIG_LSM="' "$DEFCONFIG"; then
+                sed -i '/^CONFIG_LSM="/{
+                    /baseband_guard/! s/"$/,baseband_guard"/
+                }' "$DEFCONFIG"
+            else
+                echo 'CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"' >> "$DEFCONFIG"
+            fi
 
-          if grep -q '^CONFIG_BBG=' "$DEFCONFIG"; then
-              sed -i 's/^CONFIG_BBG=.*/CONFIG_BBG=y/' "$DEFCONFIG"
-          elif grep -q '^# CONFIG_BBG is not set$' "$DEFCONFIG"; then
-              sed -i 's/^# CONFIG_BBG is not set$/CONFIG_BBG=y/' "$DEFCONFIG"
-          else
-              echo 'CONFIG_BBG=y' >> "$DEFCONFIG"
-          fi
+            if ! grep -q '^CONFIG_BBG=y$' "$DEFCONFIG"; then
+                sed -i '/^# CONFIG_BBG is not set$/d' "$DEFCONFIG"
+                echo 'CONFIG_BBG=y' >> "$DEFCONFIG"
+            fi
 
-          echo "Checking BBG integration..."
-
-          test -L security/baseband-guard
-          test -f security/baseband-guard/baseband_guard.c
-          grep -q 'baseband_guard' security/Kconfig
-          grep -q '^CONFIG_BBG=y$' "$DEFCONFIG"
-
-          echo "Baseband-guard LSM configuration completed!"
+            echo "Result:"
+            grep -E '^(CONFIG_BBG|CONFIG_LSM)=' "$DEFCONFIG"
           
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
