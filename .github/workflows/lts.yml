@@ -106,12 +106,15 @@ jobs:
           echo "🎉 Tüm adımlar tamamlandı!"
 
 
-      - name: 7. Baseband Guard (Asya Yaması)
+      - name: 5. Baseband Guard (Asya Yaması)
         run: |
           cd common
           wget -O- https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash || true
-          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/lockdown/lockdown,baseband_guard/ } }' security/Kconfig || true
-          echo "Baseband-guard LSM configuration completed!"
+          # README'deki resmi sed (selinux'tan sonra ekler)
+          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig || true
+          echo "🔍 Kconfig kontrol:"
+          grep -n "baseband_guard" security/Kconfig || echo "⚠️ Kconfig içinde baseband_guard yok (config adımında zorlanacak)"
+          echo "✅ Baseband-guard hazırlandı!"
           
           
       - name: 4. Standart Yamalar (hjpatches)
