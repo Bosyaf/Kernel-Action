@@ -110,6 +110,37 @@ jobs:
           cd common
           wget -O- https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash || true
           sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/lockdown/lockdown,baseband_guard/ } }' security/Kconfig || true
+          echo "Baseband-guard setup completed!"
+      - name: Configure Baseband-guard LSM
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/common"
+
+          echo "Configuring Baseband-guard LSM..."
+
+          # Official command from Baseband-guard README
+          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
+
+          # Enable BBG in houji_defconfig
+          DEFCONFIG="arch/arm64/configs/houji_defconfig"
+
+          if grep -q '^CONFIG_BBG=' "$DEFCONFIG"; then
+              sed -i 's/^CONFIG_BBG=.*/CONFIG_BBG=y/' "$DEFCONFIG"
+          elif grep -q '^# CONFIG_BBG is not set$' "$DEFCONFIG"; then
+              sed -i 's/^# CONFIG_BBG is not set$/CONFIG_BBG=y/' "$DEFCONFIG"
+          else
+              echo 'CONFIG_BBG=y' >> "$DEFCONFIG"
+          fi
+
+          echo "Checking BBG integration..."
+
+          test -L security/baseband-guard
+          test -f security/baseband-guard/baseband_guard.c
+          grep -q 'baseband_guard' security/Kconfig
+          grep -q '^CONFIG_BBG=y$' "$DEFCONFIG"
+
+          echo "Baseband-guard LSM configuration completed!"
+          
           
       - name: 4. Standart Yamalar (hjpatches)
         run: |
@@ -135,47 +166,7 @@ jobs:
               rm -f patch_log.txt
             fi
           done
-    
-      - name: Install Baseband-guard
-        run: |
-          set -e
-          cd "$GITHUB_WORKSPACE/common"
-
-          echo "Installing official Baseband-guard setup..."
-
-          curl -fsSL \
-            https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh \
-            -o /tmp/bbg-setup.sh
-
-          bash /tmp/bbg-setup.sh
-
-          echo "Baseband-guard setup completed!"
- 
-      - name: Fix Baseband-guard CONFIG_LSM
-        run: |
-            set -e
-            cd "$GITHUB_WORKSPACE/common"
-
-            DEFCONFIG="arch/arm64/configs/houji_defconfig"
-
-            echo "Adding baseband_guard to CONFIG_LSM..."
-
-            if grep -q '^CONFIG_LSM="' "$DEFCONFIG"; then
-                sed -i '/^CONFIG_LSM="/{
-                    /baseband_guard/! s/"$/,baseband_guard"/
-                }' "$DEFCONFIG"
-            else
-                echo 'CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"' >> "$DEFCONFIG"
-            fi
-
-            if ! grep -q '^CONFIG_BBG=y$' "$DEFCONFIG"; then
-                sed -i '/^# CONFIG_BBG is not set$/d' "$DEFCONFIG"
-                echo 'CONFIG_BBG=y' >> "$DEFCONFIG"
-            fi
-
-            echo "Result:"
-            grep -E '^(CONFIG_BBG|CONFIG_LSM)=' "$DEFCONFIG"
-          
+           
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
