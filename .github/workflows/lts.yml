@@ -40,18 +40,32 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
           sudo apt update -qq && sudo apt install -y cloudflare-warp
           
-          # Runner bağlantısı kopmasın diye WARP'ı SOCKS5 Proxy modunda (Port 40000) açıyoruz
           warp-cli --accept-tos registration new || warp-cli --accept-tos register
           warp-cli --accept-tos mode proxy
           warp-cli --accept-tos proxy port 40000 || warp-cli --accept-tos set-proxy-port 40000
           warp-cli --accept-tos connect
           sleep 4
 
-          echo "🔥 Özel Clang: Yuki Clang İndiriliyor..."
-          curl -x socks5h://127.0.0.1:40000 -fL \
-            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0.0.0 Safari/537.36" \
-            "https://kota.klozz.dev/downloads/Yuki-Clang-24.0.0-0ea123d-20261113.tar.zst" \
-            -o clang.tar.zst
+          echo "🔥 Özel Clang: Yuki Clang Parçalı (Resume) İndiriliyor..."
+          # Cloudflare 512MB'da bir kestiği için arşiv eksiksiz inene kadar kaldığı yerden (-C -) devam ettiriyoruz:
+          ATTEMPT=1
+          while ! zstd -tq clang.tar.zst 2>/dev/null; do
+            echo "⬇️ İndirme parçası #$ATTEMPT çekiliyor (Kaldığı yerden devam ediyor)..."
+            curl -x socks5h://127.0.0.1:40000 --http1.1 -fL -C - \
+              --retry 5 --retry-delay 2 \
+              -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0.0.0 Safari/537.36" \
+              "https://kota.klozz.dev/downloads/Yuki-Clang-24.0.0-0ea123d-20261113.tar.zst" \
+              -o clang.tar.zst || true
+            
+            echo "📊 Şu anki toplam inen boyut: $(du -h clang.tar.zst 2>/dev/null | cut -f1)"
+            ATTEMPT=$((ATTEMPT + 1))
+            if [ $ATTEMPT -gt 15 ]; then
+              echo "❌ HATA: 15 denemede dosya tamamlanamadı!"
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "✅ Arşiv eksiksiz indirildi ve doğrulandı!"
 
           echo "📦 Arşiv Çıkarılıyor..."
           mkdir -p $GITHUB_WORKSPACE/clang-yuki
