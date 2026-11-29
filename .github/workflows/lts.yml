@@ -47,7 +47,6 @@ jobs:
           sleep 4
 
           echo "🔥 Özel Clang: Yuki Clang Parçalı (Resume) İndiriliyor..."
-          # Cloudflare 512MB'da bir kestiği için arşiv eksiksiz inene kadar kaldığı yerden (-C -) devam ettiriyoruz:
           ATTEMPT=1
           while ! zstd -tq clang.tar.zst 2>/dev/null; do
             echo "⬇️ İndirme parçası #$ATTEMPT çekiliyor (Kaldığı yerden devam ediyor)..."
@@ -67,14 +66,19 @@ jobs:
           done
           echo "✅ Arşiv eksiksiz indirildi ve doğrulandı!"
 
+          # İndirme bittiği için WARP'ı kapatıyoruz (Boşuna RAM/CPU harcamasın)
+          warp-cli --accept-tos disconnect || true
+
           echo "📦 Arşiv Çıkarılıyor..."
           mkdir -p $GITHUB_WORKSPACE/clang-yuki
           tar -I zstd -xf clang.tar.zst -C $GITHUB_WORKSPACE/clang-yuki
           rm -f clang.tar.zst
 
-          CLANG_BIN=$(dirname $(find $GITHUB_WORKSPACE/clang-yuki -name "clang" -type f | head -n 1))
+          # Symlink (kısayol) veya normal dosya fark etmeksizin bin/clang yolunu bul:
+          CLANG_BIN=$(dirname "$(find "$GITHUB_WORKSPACE/clang-yuki" -path "*/bin/clang" | head -n 1)")
           echo "$CLANG_BIN" >> $GITHUB_PATH
           echo "✅ Yuki Clang İndirildi ve PATH'e eklendi: $CLANG_BIN"
+          "$CLANG_BIN/clang" --version
       - name: 2. Kaynakları Çek
         run: |
           git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
