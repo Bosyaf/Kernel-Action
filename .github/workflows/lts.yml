@@ -222,18 +222,6 @@ jobs:
           find . -name "*.rej" -delete 2>/dev/null || true
           rm -rf susfs4ksu
           echo "🎉 Tüm adımlar tamamlandı!"
-
-
-      - name: 5. Baseband Guard (Asya Yaması)
-        run: |
-          cd common
-          wget -O- https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash || true
-          # README'deki resmi sed (selinux'tan sonra ekler)
-          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig || true
-          echo "🔍 Kconfig kontrol:"
-          grep -n "baseband_guard" security/Kconfig || echo "⚠️ Kconfig içinde baseband_guard yok (config adımında zorlanacak)"
-          echo "✅ Baseband-guard hazırlandı!"
-          
           
       - name: 4. Standart Yamalar (hjpatches)
         run: |
@@ -351,14 +339,12 @@ jobs:
           CONFIG_FILE="out/.config"
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0 rcutree.dump_tree=0"
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
-          # ----- Baseband-guard: LSM listesine zorla ekle -----
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_BBG
-          ./scripts/config --file $CONFIG_FILE --set-str CONFIG_LSM "landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"
+          
           # -----------------------------------------------------
           # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
           # -------------------------------------------------------
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_CLUSTER
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLUSTER
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_SMT
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_250
@@ -400,8 +386,6 @@ jobs:
           # 4. GİZLİLİK, AĞ & DEBUG KAPATMA
           # -----------------------------------------------------          
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_WIREGUARD
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_ZEROMOUNT
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_NOMOUNT
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_OVERLAY_FS
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP_NF_TARGET_TTL
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP6_NF_TARGET_HL
@@ -445,21 +429,9 @@ jobs:
             -fno-unwind-tables \
             -fno-asynchronous-unwind-tables \
             -fno-math-errno \
-            -fno-semantic-interposition \
-            -Wno-frame-larger-than \
-            -Wno-unused-command-line-argument \
-            -Wno-error \
-            -Wno-format \
-            -Wno-format-extra-args \
-            -Wno-constant-logical-operand \
-            -Wno-unused-variable \
-            -Wno-address-of-packed-member" \
+            -fno-semantic-interposition" \
             KLDFLAGS="-Wl,--gc-sections \
-            -Wl,--as-needed \
-            -Wl,--strip-debug \
-            -Wl,--icf=safe \
-            -Wl,--no-warnings \
-            -Wl,-O2" \
+            -Wl,--as-needed" \
             Image || { echo "❌ Image derleme HATASI!"; exit 1; }
           IMAGE_TIME=$(($(date +%s) - BUILD_START))
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
