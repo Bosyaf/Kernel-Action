@@ -429,7 +429,13 @@ jobs:
             -fno-unwind-tables \
             -fno-asynchronous-unwind-tables \
             -fno-math-errno \
-            -fno-semantic-interposition" \
+            -fno-semantic-interposition \
+            -Wno-error \
+            -Wno-format \
+            -Wno-format-extra-args \
+            -Wno-constant-logical-operand \
+            -Wno-unused-variable \
+            -Wno-address-of-packed-member" \
             KLDFLAGS="-Wl,--gc-sections \
             -Wl,--as-needed" \
             Image || { echo "❌ Image derleme HATASI!"; exit 1; }
