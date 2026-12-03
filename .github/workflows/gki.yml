@@ -1,61 +1,352 @@
-name: Build SM8650 Houji GKI 6.1
+name: Bosyaf (patch denemeleri - Kleaf ThinLTO)
+
+permissions:
+  contents: write
+  actions: write
 
 on:
   workflow_dispatch:
 
 jobs:
-  build:
-    runs-on: ubuntu-22.04
+  build-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 420
+    env:
+      KBUILD_BUILD_USER: "bos"
+      KBUILD_BUILD_HOST: "yaf"
+      KERNEL_REPO: "https://github.com/Bosyaf/6.1.157-houji.git"
+      KERNEL_BRANCH: "main"
+
     steps:
-      - name: Maksimum Disk Alanı Aç (~75 GB)
-        uses: jlumbroso/free-disk-space@main
+      - name: Maximize Space
+        uses: easimon/maximize-build-space@master
         with:
-          tool-cache: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: false # Script container kullanıyorsa lazım olabilir
-          swap-storage: true
+          root-reserve-mb: 8192
+          temp-reserve-mb: 2048
+          swap-size-gb: 16
 
-      - name: Gerekli Araçları (repo, podman, derleyiciler) Kur
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 1. Paketler ve Repo Aracı
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-          git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool \
-          libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
-          rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 python3-pip python-is-python3 \
-          lld llvm podman repo
+          sudo apt update -qq
+          sudo apt install -y --no-install-recommends \
+            python3 git curl libelf-dev build-essential flex bison \
+            libssl-dev libncurses-dev liblz4-tool zlib1g-dev libxml2-utils \
+            rsync unzip zip dwarves bc cpio wget xz-utils make gcc-aarch64-linux-gnu \
+            pkg-config zstd
+          sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo \
+            -o /usr/local/bin/repo
+          sudo chmod +x /usr/local/bin/repo
+          git config --global user.name "Bosyaf"
+          git config --global user.email "bosyaf@users.noreply.github.com"
+          echo "✅ Repo aracı ve Kleaf bağımlılıkları hazır."
 
-          # Git kimliği (Script repo sync veya git am yaparken hata vermemesi için şart)
-          git config --global user.name "GitHub Actions"
-          git config --global user.email "actions@github.com"
-
-      - name: Builder Reposunu İndir
+      - name: 2. Kleaf Workspace ve 6.1.157 Kaynağını Çek
         run: |
-          git clone -b 6.1 https://github.com/ninthcj/SM8650-houji.git builder
+          mkdir -p "$GITHUB_WORKSPACE/kernel_workspace"
+          cd "$GITHUB_WORKSPACE/kernel_workspace"
 
-      - name: Script Yardım Menüsünü Göster ve Derlemeyi Başlat
-        working-directory: ${{ github.workspace }}/builder
+          # Kleaf, Bazel ve prebuilts Android kernel manifestinden gelir.
+          repo init --depth=1 \
+            -u https://android.googlesource.com/kernel/manifest \
+            -b common-android14-6.1-2025-12
+
+          repo sync -c -j"$(nproc)" --no-tags --no-clone-bundle --fail-fast
+
+          # Common kernel kaynak ağacını kullanıcının kendi GitHub deposuyla değiştir.
+          git -C common fetch --depth=1 "$KERNEL_REPO" "$KERNEL_BRANCH"
+          git -C common checkout --detach FETCH_HEAD
+
+          echo "Kullanılan kaynak:"
+          git -C common log -1 --oneline
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' common/Makefile
+
+          grep -q '^VERSION = 6$' common/Makefile
+          grep -q '^PATCHLEVEL = 1$' common/Makefile
+          grep -q '^SUBLEVEL = 157$' common/Makefile
+
+          test -x tools/bazel
+          test -f common/BUILD.bazel
+          test -f common/build.config.gki.aarch64
+          test -f common/arch/arm64/configs/gki_defconfig
+
+          echo "✅ Kleaf workspace ve 6.1.157 kaynak ağacı hazır."
+
+      - name: 3. AnyKernel3
         run: |
-          # Hangi parametreleri aldığını logda görmek için:
-          python3 build-kernel-6.1.py --help
+          git clone --depth=1 https://github.com/Bosyaf/AnyKernel3.git AnyKernel3
 
-          # Scriptin istediği klasörleri oluşturuyoruz:
-          mkdir -p ${{ github.workspace }}/rom_dir
-          mkdir -p ${{ github.workspace }}/work_dir
+      - name: 4. KernelSU-Next & Multi-Manager Desteği
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+          echo "📦 KernelSU-Next kuruluyor (Bosyaf/Ksu-next)..."
+          git clone --depth=1 https://github.com/Bosyaf/Ksu-next.git KernelSU-Next
+          bash KernelSU-Next/kernel/setup.sh
+          echo "✅ KernelSU-Next kurulumu tamamlandı!"
 
-          # Scripti gerekli argümanlarla çalıştırıyoruz:
-          python3 build-kernel-6.1.py \
-            --work-dir ${{ github.workspace }}/work_dir \
-            --jobs $(nproc --all) \
-            ${{ github.workspace }}/rom_dir
+          echo "🔥 Multi-Manager patch uygulanıyor..."
+          PATCH="$GITHUB_WORKSPACE/patches/ksu/ksun-add-more-managers-support.patch"
+          if [ -f "$PATCH" ]; then
+            cd KernelSU-Next
+            patch -p1 --forward < "$PATCH" && \
+              echo "✅ Multi-Manager patch başarılı!" || \
+              echo "⚠️ Multi-Manager patch uygulanamadı (zaten uygulanmış olabilir)"
+          else
+            echo "⚠️ Multi-Manager patch dosyası bulunamadı, atlanıyor..."
+          fi
 
-      - name: Çıkan Dosyaları Yükle (Artifact)
-        uses: actions/upload-artifact@v4
+      - name: 5. SUSFS4KSU Kurulumu ve Fixler
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+
+          echo "📦 SUSFS kuruluyor (Bosyaf/Susfs)..."
+          git clone --depth=1 https://github.com/Bosyaf/Susfs.git susfs4ksu
+
+          echo "📦 SUSFS dosyaları kopyalanıyor..."
+          cp -R susfs4ksu/kernel_patches/fs/* ./fs/
+          cp -R susfs4ksu/kernel_patches/include/* ./include/
+          echo "✅ SUSFS dosyaları kopyalandı!"
+
+          echo "📦 Ana SUSFS patch uygulanıyor..."
+          SUSFS_PATCH=$(ls susfs4ksu/kernel_patches/50_add_susfs*.patch 2>/dev/null | head -1)
+          if [ -n "$SUSFS_PATCH" ]; then
+            echo "→ Uygulanıyor: $(basename "$SUSFS_PATCH")"
+            patch -p1 < "$SUSFS_PATCH" || true
+            echo "✅ Ana SUSFS patch adımı tamamlandı."
+          else
+            echo "⚠️ Ana SUSFS patch bulunamadı."
+          fi
+
+          echo "📦 fs_namespace.patch uygulanıyor..."
+          wget -q "https://raw.githubusercontent.com/Bosyaf/Kernel-Action/main/fs_namespace.patch" \
+            -O fs_namespace.patch || \
+            curl -fLSs "https://raw.githubusercontent.com/Bosyaf/Kernel-Action/main/fs_namespace.patch" \
+            -o fs_namespace.patch
+
+          if [ -s fs_namespace.patch ]; then
+            patch -p1 < fs_namespace.patch || true
+            echo "✅ fs_namespace.patch adımı tamamlandı."
+          else
+            echo "⚠️ fs_namespace.patch bulunamadı veya boş."
+          fi
+          rm -f fs_namespace.patch
+
+          echo "🛡️ SUSFS Dentry Check Fix uygulanıyor..."
+          sed -i 's/return (base->d_inode->i_mapping->flags & BIT_ANDROID_DATA_ROOT_DIR);/return (base \&\& !IS_ERR(base) \&\& base->d_inode \&\& (base->d_inode->i_mapping->flags \& BIT_ANDROID_DATA_ROOT_DIR));/g' fs/susfs.c
+          sed -i 's/return (base->d_inode->i_mapping->flags & BIT_ANDROID_SDCARD_ROOT_DIR);/return (base \&\& !IS_ERR(base) \&\& base->d_inode \&\& (base->d_inode->i_mapping->flags \& BIT_ANDROID_SDCARD_ROOT_DIR));/g' fs/susfs.c
+
+          # HOUJI CUSTOM FIX: static_key_true / static_key_false uyumu
+          sed -i 's/extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;/extern struct static_key_false susfs_is_sdcard_android_data_not_decrypted;/g' fs/namespace.c
+
+          find . -name "*.rej" -delete 2>/dev/null || true
+          rm -rf susfs4ksu
+          echo "🎉 SUSFS adımları tamamlandı!"
+
+      - name: 7. Standart Yamalar (hjpatches)
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+          PATCH_DIR="$GITHUB_WORKSPACE/hjpatches"
+          echo "🚀 Standart Yamalar Uygulanıyor..."
+
+          for patch_file in $(ls "$PATCH_DIR"/*.patch 2>/dev/null | sort); do
+            if [ -f "$patch_file" ]; then
+              filename=$(basename "$patch_file")
+              set +e
+              patch -p1 --fuzz=0 < "$patch_file" > patch_log.txt 2>&1
+              PATCH_STATUS=$?
+              set -e
+
+              if [ "$PATCH_STATUS" -eq 0 ]; then
+                echo "  ✅ $filename"
+              else
+                echo "  ❌ $filename UYGULANAMADI! Hata logu:"
+                cat patch_log.txt
+              fi
+              rm -f patch_log.txt
+            fi
+          done
+
+      - name: 8. Cerrahi Scriptler (hjshpy)
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+          KERNEL_SRC_ABS="$(pwd)"
+          SCRIPT_ROOT="$GITHUB_WORKSPACE/hjshpy"
+          echo "🚀 Cerrahi scriptler başlatılıyor..."
+
+          for sub_dir in $(ls -d "$SCRIPT_ROOT"/*/ 2>/dev/null | sort); do
+            if [ -d "$sub_dir" ]; then
+              dir_name=$(basename "$sub_dir")
+              echo "--------------------------------------------------"
+              echo "💉 Klasör Grubu: $dir_name"
+
+              sh_file=$(find "$sub_dir" -maxdepth 1 -name "*.sh" | head -n 1)
+
+              if [ -n "$sh_file" ]; then
+                script_name=$(basename "$sh_file")
+                echo "⚙️ Çalıştırılıyor: $script_name"
+
+                cd "$sub_dir"
+                chmod +x "$script_name"
+                export KERNEL_SRC="$KERNEL_SRC_ABS"
+
+                ./"$script_name" 2>&1 | tee script_run.log | head -n 20
+
+                if [ "${PIPESTATUS[0]}" -eq 0 ]; then
+                  echo "✅ $script_name başarıyla bitti."
+                else
+                  echo "⚠️ $script_name HATA VERDİ! Sıradaki script çalıştırılacak."
+                fi
+
+                cd "$KERNEL_SRC_ABS"
+              else
+                echo "⚠️ $dir_name içinde .sh dosyası bulunamadı, atlanıyor."
+              fi
+            fi
+          done
+          echo "✅ Cerrahi script döngüsü tamamlandı."
+
+      - name: 9. GKI Kernel Config (ThinLTO)
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+
+          DEFCONFIG="arch/arm64/configs/gki_defconfig"
+          test -x ./scripts/config || chmod +x ./scripts/config
+
+          # Kleaf'in GKI yapılandırması gki_defconfig kullanır.
+          # Eski houji_defconfig adımı bu kaynak ağacında bulunmadığından
+          # mevcut özel ayarlar GKI defconfig üzerine taşınır.
+          cfg() {
+            ./scripts/config --file "$DEFCONFIG" "$@"
+          }
+
+          # Ağ: BBR3 + FQ
+          sed -i '/CONFIG_DEFAULT_TCP_CONG/d' "$DEFCONFIG"
+          sed -i '/CONFIG_DEFAULT_NET_SCH/d' "$DEFCONFIG"
+          sed -i '/CONFIG_NET_SCH_DEFAULT/d' "$DEFCONFIG"
+          sed -i '/CONFIG_DEFAULT_FQ/d' "$DEFCONFIG"
+          sed -i '/CONFIG_DEFAULT_PFIFO_FAST/d' "$DEFCONFIG"
+          sed -i '/CONFIG_DEFAULT_CUBIC/d' "$DEFCONFIG"
+          sed -i '/CONFIG_DEFAULT_BBR/d' "$DEFCONFIG"
+
+          cfg --enable CONFIG_TCP_CONG_ADVANCED
+          cfg --enable CONFIG_TCP_CONG_BBR3
+          cfg --enable CONFIG_DEFAULT_BBR3
+          cfg --set-str CONFIG_DEFAULT_TCP_CONG "bbr3"
+          cfg --enable CONFIG_NET_SCH_FQ
+          cfg --enable CONFIG_NET_SCH_CAKE
+          cfg --enable CONFIG_NET_SCH_DEFAULT
+          cfg --enable CONFIG_DEFAULT_FQ
+          cfg --set-str CONFIG_DEFAULT_NET_SCH "fq"
+
+          # Kernel command line
+          cfg --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0 rcutree.dump_tree=0"
+          cfg --enable CONFIG_CMDLINE_EXTEND
+
+          # Zamanlayıcı, güç ve thermal
+          cfg --disable CONFIG_SCHED_CLUSTER
+          cfg --disable CONFIG_SCHED_SMT
+          cfg --disable CONFIG_HZ_100
+          cfg --disable CONFIG_HZ_250
+          cfg --enable CONFIG_HZ_300
+          cfg --disable CONFIG_HZ_500
+          cfg --disable CONFIG_HZ_1000
+          cfg --set-val CONFIG_HZ 300
+          cfg --enable CONFIG_NO_HZ_IDLE
+          cfg --disable CONFIG_NO_HZ_FULL
+          cfg --enable CONFIG_THERMAL_GOV_STEP_WISE
+          cfg --enable CONFIG_THERMAL_GOV_POWER_ALLOCATOR
+          cfg --disable CONFIG_THERMAL_DEFAULT_GOV_STEP_WISE
+          cfg --enable CONFIG_THERMAL_DEFAULT_GOV_POWER_ALLOCATOR
+
+          # BORE etkinleştirilmez; mevcut kaynakta varsa kapalı tutulur.
+          cfg --disable CONFIG_SCHED_BORE
+
+          # Preemption
+          cfg --disable CONFIG_PREEMPT_NONE
+          cfg --disable CONFIG_PREEMPT_VOLUNTARY
+          cfg --enable CONFIG_PREEMPT
+          cfg --enable CONFIG_PREEMPT_COUNT
+          cfg --enable CONFIG_PREEMPTION
+          cfg --enable CONFIG_PREEMPT_BUILD
+
+          # Gizlilik, ağ ve debug
+          cfg --enable CONFIG_WIREGUARD
+          cfg --enable CONFIG_ZEROMOUNT
+          cfg --enable CONFIG_NOMOUNT
+          cfg --enable CONFIG_BBG
+          cfg --enable CONFIG_OVERLAY_FS
+          cfg --enable CONFIG_IP_NF_TARGET_TTL
+          cfg --enable CONFIG_IP6_NF_TARGET_HL
+          cfg --enable CONFIG_IP6_NF_MATCH_HL
+          cfg --enable CONFIG_TMPFS_POSIX_ACL
+          cfg --enable CONFIG_TMPFS_XATTR
+          cfg --disable CONFIG_NUMA_BALANCING
+          cfg --disable CONFIG_DEBUG_INFO_REDUCED
+          cfg --disable CONFIG_DEBUG_INFO_COMPRESSED
+          cfg --disable CONFIG_DEBUG_INFO_SPLIT
+          cfg --disable CONFIG_DEBUG_INFO_DWARF5
+
+          # Localversion
+          cfg --set-str CONFIG_LOCALVERSION "-mi"
+          cfg --disable CONFIG_LOCALVERSION_AUTO
+
+          # Kleaf/AOSP'nin GKI defconfig kontrolü, özel config ekleri nedeniyle
+          # eski make akışındaki gibi devre dışı bırakılır.
+          sed -i 's/^POST_DEFCONFIG_CMDS=.*/POST_DEFCONFIG_CMDS=""/' build.config.gki
+
+          echo "🔎 Kaydedilen kritik config satırları:"
+          grep -E 'CONFIG_(HZ=|HZ_300|DEFAULT_TCP_CONG|DEFAULT_NET_SCH|LTO|SCHED_BORE|KSU|KSU_SUSFS|BBG|LOCALVERSION)' "$DEFCONFIG" || true
+
+      - name: 10. Kleaf Bazel Derleme (ThinLTO)
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel_workspace"
+          DIST_DIR="$GITHUB_WORKSPACE/dist"
+          mkdir -p "$DIST_DIR"
+
+          # Eski KCFLAGS / KLDFLAGS değerlerini Bazel action ortamına aktar.
+          KCFLAGS_VALUE="-O2 -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3 -fomit-frame-pointer -ffunction-sections -fdata-sections -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-math-errno -fno-semantic-interposition -Wno-frame-larger-than -Wno-unused-command-line-argument -Wno-error -Wno-format -Wno-format-extra-args -Wno-constant-logical-operand -Wno-unused-variable -Wno-address-of-packed-member"
+          KLDFLAGS_VALUE="-Wl,--gc-sections -Wl,--as-needed -Wl,--strip-debug -Wl,--icf=safe -Wl,--no-warnings -Wl,-O2"
+
+          BUILD_START=$(date +%s)
+          ./tools/bazel run \
+            --config=stamp \
+            --lto=thin \
+            --page_size=4k \
+            --nokmi_symbol_list_strict_mode \
+            --nokmi_symbol_list_violations_check \
+            --action_env="KCFLAGS=${KCFLAGS_VALUE}" \
+            --action_env="KLDFLAGS=${KLDFLAGS_VALUE}" \
+            //common:kernel_aarch64_dist -- \
+            --dist_dir="$DIST_DIR"
+
+          IMAGE_TIME=$(($(date +%s) - BUILD_START))
+          echo "✅ Kleaf Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
+
+          test -s "$DIST_DIR/Image"
+          echo "BOOTHASH=Galadriel-Kleaf-$(date +%s%N | cut -c1-10)" >> "$GITHUB_ENV"
+
+      - name: 11. AnyKernel3 Paketleme
+        run: |
+          cd "$GITHUB_WORKSPACE/AnyKernel3"
+          sed -i 's/kernel.string=.*/kernel.string=CG+ Galadriel Kernel (Kleaf ThinLTO)/' anykernel.sh
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/' anykernel.sh
+          sed -i 's/is_slot_device=0/is_slot_device=auto/' anykernel.sh
+          sed -i '/is_slot_device=auto/a device.name1=houji\ndevice.name2=shennong\ndevice.name3=aurora\ndevice.name4=xiaomi14' anykernel.sh
+          cp "$GITHUB_WORKSPACE/dist/Image" .
+          zip -r "$GITHUB_WORKSPACE/CG-Galadriel-Kleaf-ThinLTO.zip" ./*
+          echo "📦 Paket boyutu: $(du -h "$GITHUB_WORKSPACE/CG-Galadriel-Kleaf-ThinLTO.zip" | cut -f1)"
+
+      - name: 12. Release Yükle
+        uses: softprops/action-gh-release@v2
         with:
-          name: Houji-6.1-Kernel-Output
-          path: |
-            ${{ github.workspace }}/rom_dir/**
-            ${{ github.workspace }}/work_dir/**/dist/*.img
-            ${{ github.workspace }}/work_dir/**/Image*
+          tag_name: ${{ env.BOOTHASH }}
+          name: "CG+ Galadriel (6.1.157 Kleaf ThinLTO)"
+          files: "CG-Galadriel-Kleaf-ThinLTO.zip"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
