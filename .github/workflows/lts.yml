@@ -225,7 +225,7 @@ jobs:
           # -----------------------------------------------------
           # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
           # -------------------------------------------------------
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
+          ##./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLUSTER
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_SMT
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
@@ -245,18 +245,21 @@ jobs:
           # 3. PERFORMANS: PREEMPTION & THIN LTO 
           # -----------------------------------------------------     
           # ============================================================
-          # CLANG THIN LTO ENTEGRASYONU
-          # ============================================================
+          # LTO destek sembolleri
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG_THIN
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_HAS_LTO_CLANG
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG
-          # Alternatifleri (None ve Full) ZORLA Kapatıyoruz:
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_NONE
+
+           # LTO'yu tamamen kapat
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG
+
+          # LTO_NONE seç
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_NONE
+
+          # FullLTO ve ThinLTO kapat
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG_FULL
-          # ThinLTO'yu ZORLA Açıyoruz:
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG_THIN
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG_THIN
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_NONE
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_VOLUNTARY
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT
@@ -274,7 +277,6 @@ jobs:
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP6_NF_MATCH_HL      
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_TMPFS_POSIX_ACL
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_TMPFS_XATTR
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_NUMA_BALANCING
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_REDUCED
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_COMPRESSED
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_SPLIT
