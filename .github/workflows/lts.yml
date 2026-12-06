@@ -227,6 +227,7 @@ jobs:
           ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_CGROUP_SCHED
           ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_FAIR_GROUP_SCHED
           ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_OPLUS_SCHED_GROUP_OPT
+          ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_OPLUS_CPU_AUDIO_PERF
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLUSTER
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_SMT
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
