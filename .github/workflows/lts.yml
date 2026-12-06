@@ -211,7 +211,11 @@ jobs:
             kernel/oplus_cpu/sched/sched_assist/Makefile
 
           echo "=========================================="
-          
+
+          echo "========== AUDIO LATENCY FONKSIYON ARASTIRMASI =========="
+          grep -Rnw kernel/oplus_cpu include/linux \
+          -e "oplus_sched_assist_audio_latency_sensitive" || true
+          echo "========================================================="
           CONFIG_FILE="out/.config"
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0 rcutree.dump_tree=0"
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
