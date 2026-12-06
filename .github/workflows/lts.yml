@@ -228,6 +228,21 @@ jobs:
           ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_FAIR_GROUP_SCHED
           ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_OPLUS_SCHED_GROUP_OPT
           ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_OPLUS_CPU_AUDIO_PERF
+          # OPLUS SCHEDULER
+          .scripts/config --file "$CONFIG_FILE" --enable OPLUS_FEATURE_PERFORMANCE_SCHED
+          .scripts/config --file "$CONFIG_FILE" --enable OPLUS_FEATURE_EAS_OPT
+          .scripts/config --file "$CONFIG_FILE" --enable OPLUS_FEATURE_FRAME_BOOST
+          .scripts/config --file "$CONFIG_FILE" --enable OPLUS_FEATURE_SCHED_ASSIST
+          .scripts/config --file "$CONFIG_FILE" --enable OPLUS_FEATURE_CPU_JANKINFO
+          .scripts/config --file "$CONFIG_FILE" --enable OPLUS_FEATURE_TASK_CPUSTATS
+          .scripts/config --file "$CONFIG_FILE" --enable OPLUS_FEATURE_TASK_SCHED
+
+           # DISABLED
+          .scripts/config --file "$CONFIG_FILE" --disable OPLUS_FEATURE_QOS_SCHED     
+          .scripts/config --file "$CONFIG_FILE" --disable OPLUS_SCHED_TUNE
+          .scripts/config --file "$CONFIG_FILE" --disable OPLUS_FEATURE_TASK_LOAD
+          .scripts/config --file "$CONFIG_FILE" --disable OPLUS_FEATURE_SF_BOOST
+          .scripts/config --file "$CONFIG_FILE" --disable OPLUS_FEATURE_HEALTHINFO
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLUSTER
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_SMT
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
