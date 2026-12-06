@@ -193,6 +193,25 @@ jobs:
             READELF="llvm-readelf" STRIP="llvm-strip" \
             houji_defconfig
             
+          # OPLUS SCHED GROUP - CONFIG KONTROLÜ
+          echo "========== OPLUS CONFIG KONTROLÜ =========="
+
+          grep -E 'CONFIG_(CGROUP_SCHED|FAIR_GROUP_SCHED|OPLUS_SCHED_GROUP_OPT)=' out/.config || true
+
+          echo "========== HEADER KONTROLÜ =========="
+
+          grep -nE 'sa_group.h|ta_task|bg_task' \
+            kernel/oplus_cpu/sched/sched_assist/sa_common.c \
+            kernel/oplus_cpu/sched/sched_assist/sa_group.h \
+            kernel/oplus_cpu/sched/sched_assist/sa_group.c
+
+          echo "========== MAKEFILE KONTROLÜ =========="
+
+          grep -n 'sa_group.o' \
+            kernel/oplus_cpu/sched/sched_assist/Makefile
+
+          echo "=========================================="
+          
           CONFIG_FILE="out/.config"
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0 rcutree.dump_tree=0"
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
@@ -201,6 +220,9 @@ jobs:
           # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
           # -------------------------------------------------------
           ##./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
+          ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_CGROUP_SCHED
+          ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_FAIR_GROUP_SCHED
+          ./scripts/config --file "$CONFIG_FILE" --enable CONFIG_OPLUS_SCHED_GROUP_OPT
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLUSTER
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_SMT
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
