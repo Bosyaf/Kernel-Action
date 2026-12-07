@@ -216,6 +216,10 @@ jobs:
           grep -Rnw kernel/oplus_cpu include/linux \
           -e "oplus_sched_assist_audio_latency_sensitive" || true
           echo "========================================================="
+
+          grep -RIn --include='*.c' --include='*.h' \
+          -E 'unsigned (int|long) sched_ravg_window|cpu_util_freq_walt|waltgov_cb_data|uag_update_util' \
+          kernel/sched kernel/oplus_cpu 2>/dev/null
           CONFIG_FILE="out/.config"
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0 rcutree.dump_tree=0"
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
@@ -341,7 +345,7 @@ jobs:
             -Wl,--strip-debug \
             -Wl,--icf=safe \
             -Wl,--no-warnings" \
-            Image || { echo "❌ Image derleme HATASI!"; exit 1; }
+            Image modules || { echo "❌ Image derleme HATASI!"; exit 1; }
           IMAGE_TIME=$(($(date +%s) - BUILD_START))
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
           echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
