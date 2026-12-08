@@ -41,30 +41,29 @@ jobs:
           CLANG_DIR="$GITHUB_WORKSPACE/clang-android"
           mkdir -p "$CLANG_DIR"
 
-          CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r487747c.tar.gz"
+          git clone \
+            --depth=1 \
+            --filter=blob:none \
+            --sparse \
+            --branch android14-release \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
+            "$CLANG_DIR/prebuilts"
 
-          echo "Android Clang indiriliyor: $CLANG_URL"
-          curl -fLSs "$CLANG_URL" -o clang.tar.gz || {
-            echo "HATA: Android Clang arşivi indirilemedi!"
-            exit 1
-          }
+          cd "$CLANG_DIR/prebuilts"
+          git sparse-checkout set clang-r487747c
 
-          echo "Arşiv çıkarılıyor..."
-          tar -xzf clang.tar.gz -C "$CLANG_DIR"
-          rm -f clang.tar.gz
+          CLANG_BIN="$CLANG_DIR/prebuilts/clang-r487747c"
 
-          CLANG_BIN="$CLANG_DIR/bin"
-
-          if [ ! -x "$CLANG_BIN/clang" ]; then
-            echo "HATA: clang bulunamadı!"
-            ls -la "$CLANG_DIR" | head -50
+          if [ ! -x "$CLANG_BIN/bin/clang" ]; then
+            echo "HATA: clang-r487747c/bin/clang bulunamadı!"
+            ls -la "$CLANG_BIN" || true
             exit 1
           fi
 
-          echo "$CLANG_BIN" >> "$GITHUB_PATH"
+          echo "$CLANG_BIN/bin" >> "$GITHUB_PATH"
 
-          "$CLANG_BIN/clang" --version
-          "$CLANG_BIN/ld.lld" --version
+          "$CLANG_BIN/bin/clang" --version
+          "$CLANG_BIN/bin/ld.lld" --version
 
           echo "✅ Android Clang r487747c PATH'e eklendi"
 
