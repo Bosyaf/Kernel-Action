@@ -151,26 +151,26 @@ jobs:
           cd common
           PATCH_DIR="../hjpatches"
           echo "🚀 Standart yamalar sırasıyla basılıyor..."
-          
+
           for patch_file in $(ls "$PATCH_DIR"/*.patch | sort); do
             filename=$(basename "$patch_file")
             echo "--------------------------------------------------"
             echo "📦 İşleniyor: $filename"
-            
+
             patch -p1 --fuzz=0 < "$patch_file" > patch_log.txt 2>&1
-            PATCH_STATUS=$?   # Yamadan çıkan sonucu hemen güvene alıyoruz
+            PATCH_STATUS=$?
             head -n 20 patch_log.txt
 
             if [ $PATCH_STATUS -eq 0 ]; then
-
               echo "✅ $filename başarıyla uygulandı."
             else
               echo "❌ $filename UYGULANAMADI! Hata detayları yukarıda."
               exit 1
             fi
+
             rm -f patch_log.txt
           done
-          
+
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
@@ -217,13 +217,12 @@ jobs:
         run: |
           cd common
 
-          export PATH="$GITHUB_WORKSPACE/clang-android/bin:$PATH"
+          export PATH="$GITHUB_WORKSPACE/clang-android/prebuilts/clang-r487747c/bin:$PATH"
 
           echo "🔍 Aktif Derleyici Kontrolü:"
           clang --version
           ld.lld --version
 
-          sed -i 's/^PHONY += all/  /g' Makefile || true
           touch .scmversion
 
           cat << 'EOF' > scripts/check-local-export
@@ -234,13 +233,8 @@ jobs:
           chmod -R +x scripts/
           mkdir -p out
           [ -x ./scripts/config ] || chmod +x ./scripts/config || true
-          
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
-            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
-            READELF="llvm-readelf" STRIP="llvm-strip" \
-            aurora_defconfig
+
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CC=clang LD=ld.lld HOSTCC=clang HOSTCXX=clang++ HOSTLD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip aurora_defconfig
 
           CONFIG_FILE="out/.config"
 
@@ -268,30 +262,20 @@ jobs:
 
           sed -i 's/check_defconfig//' build.config.gki || true
 
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
-            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
-            READELF="llvm-readelf" STRIP="llvm-strip" \
-            olddefconfig
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CC=clang LD=ld.lld HOSTCC=clang HOSTCXX=clang++ HOSTLD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip olddefconfig
 
       - name: 8. Kernel Derleme (Android Clang r487747c)
         run: |
           cd common
 
-          export PATH="$GITHUB_WORKSPACE/clang-android/bin:$PATH"
+          export PATH="$GITHUB_WORKSPACE/clang-android/prebuilts/clang-r487747c/bin:$PATH"
 
           BUILD_START=$(date +%s)
 
-          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
-            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
-            READELF="llvm-readelf" STRIP="llvm-strip" \  
-            Image || {
-              echo "❌ Image derleme HATASI!"
-              exit 1
-            }
+          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CC=clang LD=ld.lld HOSTCC=clang HOSTCXX=clang++ HOSTLD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip Image || {
+            echo "❌ Image derleme HATASI!"
+            exit 1
+          }
 
           IMAGE_TIME=$(($(date +%s) - BUILD_START))
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
