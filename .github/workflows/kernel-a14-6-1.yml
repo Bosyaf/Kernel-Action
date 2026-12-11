@@ -1,0 +1,204 @@
+name: 内核构建 - SM8650 (shennong/houji/aurora/zorn/manet)
+
+permissions:
+  contents: write
+  actions: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_scope:
+        description: "目标构建组 (6.1.157 全系通用含澎湃/原生，6.1.138 供 <=6.1.138 旧底包)"
+        required: true
+        type: choice
+        options:
+          - "OS4 四机 6.1.157 (shennong/houji/aurora/zorn)"
+          - "OS3 单机 6.1.138 (manet)"
+          - "全部构建 (6.1.157 + 6.1.138)"
+        default: "OS4 四机 6.1.157 (shennong/houji/aurora/zorn)"
+      kernelsu_variant:
+        description: "KernelSU 变体"
+        required: true
+        type: choice
+        options:
+          - SukiSU-Nova
+          - BakaSU
+          - FinaSU
+        default: SukiSU-Nova
+      build_channel:
+        description: "构建管理器通道"
+        required: false
+        type: choice
+        options:
+          - "正式 (Release)"
+          - "最新 (HEAD)"
+        default: "最新 (HEAD)"
+      version:
+        description: "自定义内核版本名 (留空=自动匹配对应机型组原厂 KMI)"
+        required: false
+        type: string
+        default: ""
+      build_time:
+        description: "自定义构建时间 (留空=自动匹配对应机型组原厂时间戳)"
+        required: false
+        type: string
+        default: ""
+      use_kpm:
+        description: "启用 KPM 支持 (内建 CONFIG_KPM + KernelPatchModule 运行时，开箱即用)"
+        required: true
+        type: boolean
+        default: true
+      use_bbg:
+        description: "启用 BBG 基带保护"
+        required: true
+        type: boolean
+        default: true
+      use_net_enhance:
+        description: "启用 网络增强 (BBRv3 + IPSet + Qdisc + WireGuard)"
+        required: true
+        type: boolean
+        default: true
+      device_check:
+        description: "启用 AnyKernel3 小米机型白名单与防降级校验 (支持原生 PixelOS + 澎湃 HyperOS)"
+        required: false
+        type: boolean
+        default: true
+      artifact_upload_mode:
+        description: "构建产物上传模式"
+        required: true
+        type: choice
+        options:
+          - "仅上传 AnyKernel3.zip"
+          - "上传全部"
+        default: "上传全部"
+      ksu_mode:
+        description: "KernelSU / SUSFS 模式"
+        required: true
+        type: choice
+        options:
+          - "关闭"
+          - "禁用SUSFS"
+          - "禁用KSU"
+        default: "关闭"
+      use_nomount:
+        description: "启用 NoMount 挂载元模块（需自行刷入配套模块）"
+        required: false
+        type: boolean
+        default: false
+      use_rekernel:
+        description: "启用 Re-Kernel 驱动 (默认关闭)"
+        required: false
+        type: boolean
+        default: false
+      use_zram:
+        description: "启用内建 ZRAM (小米 PixelOS vendor_ramdisk 含 zsmalloc.ko，必须保持 false)"
+        required: false
+        type: boolean
+        default: false
+      droidspaces:
+        description: "Droidspaces 容器支持"
+        required: false
+        type: choice
+        options:
+          - "off"
+          - "678"
+          - "123"
+          - "345"
+        default: "off"
+      droidspaces_ntsync:
+        description: "启用 Droidspaces 容器 NTSync 支持"
+        required: false
+        type: boolean
+        default: false
+      cve_2026_43499_patch:
+        description: "应用 CVE-2026-43499 rtmutex 修复链"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  get-ksu-manager:
+    uses: ./.github/workflows/get-manager.yml
+    secrets: inherit
+    with:
+      kernelsu_variant: ${{ inputs.kernelsu_variant }}
+      build_channel: ${{ inputs.build_channel }}
+      ksu_mode: ${{ inputs.ksu_mode }}
+      use_nomount: ${{ inputs.use_nomount || false }}
+      use_zram: ${{ inputs.use_zram || false }}
+      use_bbg: ${{ inputs.use_bbg }}
+      use_net_enhance: ${{ inputs.use_net_enhance }}
+      use_rekernel: ${{ inputs.use_rekernel || false }}
+      use_kpm: ${{ inputs.use_kpm }}
+      cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch || false }}
+      droidspaces: ${{ inputs.droidspaces || 'off' }}
+      droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
+      artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
+      version: ${{ inputs.version || '' }}
+      build_time: ${{ inputs.build_time || '' }}
+
+  build-sm8650-os4-157:
+    name: "SM8650 OS4 6.1.157 (shennong/houji/aurora/zorn)"
+    needs: get-ksu-manager
+    if: ${{ !cancelled() && (inputs.target_scope == 'OS4 四机 6.1.157 (shennong/houji/aurora/zorn)' || inputs.target_scope == '全部构建 (6.1.157 + 6.1.138)') }}
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      android_version: "android14"
+      kernel_version: "6.1"
+      sub_level: "157"
+      os_patch_level: "2025-12"
+      ksu_variant: ${{ inputs.kernelsu_variant }}
+      build_channel: ${{ inputs.build_channel }}
+      ksu_commit: ${{ needs.get-ksu-manager.outputs.ksuCommit }}
+      ksu_cert_size: ${{ needs.get-ksu-manager.outputs.managerCertSize }}
+      ksu_cert_hash: ${{ needs.get-ksu-manager.outputs.managerCertHash }}
+      version: ${{ inputs.version || '-android14-11-g14047afecd8b-ab16012876' }}
+      build_time: ${{ inputs.build_time || 'Tue Aug  4 11:44:32 UTC 2026' }}
+      use_zram: ${{ inputs.use_zram || false }}
+      use_bbg: ${{ inputs.use_bbg }}
+      use_net_enhance: ${{ inputs.use_net_enhance }}
+      use_kpm: ${{ inputs.use_kpm }}
+      device_check: ${{ inputs.device_check }}
+      use_rekernel: ${{ inputs.use_rekernel || false }}
+      use_nomount: ${{ inputs.use_nomount || false }}
+      cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch || false }}
+      supp_op: false
+      enable_susfs: ${{ inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
+      ksu_mode: ${{ inputs.ksu_mode }}
+      droidspaces: ${{ inputs.droidspaces || 'off' }}
+      droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
+      artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
+
+  build-sm8650-os3-138:
+    name: "SM8650 OS3 6.1.138 (manet)"
+    needs: get-ksu-manager
+    if: ${{ !cancelled() && (inputs.target_scope == 'OS3 单机 6.1.138 (manet)' || inputs.target_scope == '全部构建 (6.1.157 + 6.1.138)') }}
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      android_version: "android14"
+      kernel_version: "6.1"
+      sub_level: "138"
+      os_patch_level: "2025-06"
+      ksu_variant: ${{ inputs.kernelsu_variant }}
+      build_channel: ${{ inputs.build_channel }}
+      ksu_commit: ${{ needs.get-ksu-manager.outputs.ksuCommit }}
+      ksu_cert_size: ${{ needs.get-ksu-manager.outputs.managerCertSize }}
+      ksu_cert_hash: ${{ needs.get-ksu-manager.outputs.managerCertHash }}
+      version: ${{ inputs.version || '-android14-11-g0c3d559bcd85-ab14529422' }}
+      build_time: ${{ inputs.build_time || 'Wed Dec  3 02:05:30 UTC 2025' }}
+      use_zram: ${{ inputs.use_zram || false }}
+      use_bbg: ${{ inputs.use_bbg }}
+      use_net_enhance: ${{ inputs.use_net_enhance }}
+      use_kpm: ${{ inputs.use_kpm }}
+      device_check: ${{ inputs.device_check }}
+      use_rekernel: ${{ inputs.use_rekernel || false }}
+      use_nomount: ${{ inputs.use_nomount || false }}
+      cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch || false }}
+      supp_op: false
+      enable_susfs: ${{ inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
+      ksu_mode: ${{ inputs.ksu_mode }}
+      droidspaces: ${{ inputs.droidspaces || 'off' }}
+      droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
+      artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
