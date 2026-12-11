@@ -109,26 +109,51 @@ jobs:
         run: |
           cd common
           PATCH_DIR="../hjpatches"
+          REPORT_FILE="../patch_fuzz_report.txt"
+
           echo "🚀 Standart yamalar sırasıyla basılıyor..."
-          
+          : > "$REPORT_FILE"
+
           for patch_file in $(ls "$PATCH_DIR"/*.patch | sort); do
             filename=$(basename "$patch_file")
             echo "--------------------------------------------------"
             echo "📦 İşleniyor: $filename"
-            
-            patch -p1 --fuzz=3 < "$patch_file" > patch_log.txt 2>&1
-            PATCH_STATUS=$?   # Yamadan çıkan sonucu hemen güvene alıyoruz
+
+            applied_fuzz=""
+
+            for fuzz in 0 1 2 3; do
+              echo "🔎 Fuzz seviyesi $fuzz deniyor..."
+
+              if patch -p1 --fuzz="$fuzz" --dry-run < "$patch_file" > patch_log.txt 2>&1; then
+                echo "✅ Fuzz=$fuzz denemesi başarılı, yama uygulanıyor..."
+
+                patch -p1 --fuzz="$fuzz" < "$patch_file" > patch_log.txt 2>&1
+                PATCH_STATUS=$?
+
+                if [ $PATCH_STATUS -eq 0 ]; then
+                  applied_fuzz="$fuzz"
+                  break
+                fi
+              fi
+            done
+
             head -n 20 patch_log.txt
 
-            if [ $PATCH_STATUS -eq 0 ]; then
-
-              echo "✅ $filename başarıyla uygulandı."
+            if [ -n "$applied_fuzz" ]; then
+              echo "✅ $filename başarıyla uygulandı. (fuzz=$applied_fuzz)"
+              echo "$filename -> fuzz=$applied_fuzz" >> "$REPORT_FILE"
             else
-              echo "❌ $filename UYGULANAMADI! Hata detayları yukarıda."
+              echo "❌ $filename UYGULANAMADI!"
+              echo "   Fuzz seviyeleri 0, 1, 2 ve 3'ün tamamı denendi."
+              echo "$filename -> UYGULANAMADI (fuzz 0-1-2-3 denendi)" >> "$REPORT_FILE"
               exit 1
             fi
+
             rm -f patch_log.txt
           done
+
+          echo "--------------------------------------------------"
+          echo "📝 Fuzz raporu: $REPORT_FILE"
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
