@@ -383,25 +383,29 @@ jobs:
           echo "========== FINAL CONFIG =========="
           grep -E 'CONFIG_LOCALVERSION=|CONFIG_LOCALVERSION_AUTO=|CONFIG_BUILD_SALT=|CONFIG_PREEMPT=|CONFIG_SMP=' out/.config
 
+          
           echo "========== KERNEL RELEASE CHECK =========="
-          KERNEL_RELEASE=$(make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
-            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
-            READELF="llvm-readelf" STRIP="llvm-strip" \
-            kernelrelease)
 
-          echo "$KERNEL_RELEASE"
+          KERNEL_RELEASE=$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+          CROSS_COMPILE=aarch64-linux-gnu- \
+          CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
+          AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
+          READELF="llvm-readelf" STRIP="llvm-strip" \
+          kernelrelease | tail -n 1)
+
+          echo "Bulunan sürüm: $KERNEL_RELEASE"
+
           EXPECTED_RELEASE="6.1.138-android14-11-g0c3d559bcd85-ab14529422"
 
           if [ "$KERNEL_RELEASE" != "$EXPECTED_RELEASE" ]; then
-            echo "❌ Kernel sürüm adı eşleşmedi!"
-            echo "Beklenen: $EXPECTED_RELEASE"
-            echo "Bulunan:  $KERNEL_RELEASE"
-            exit 1
+          echo "❌ Kernel sürüm adı eşleşmedi!"
+          echo "Beklenen: $EXPECTED_RELEASE"
+          echo "Bulunan:  $KERNEL_RELEASE"
+          exit 1
           fi
 
           echo "✅ Kernel sürüm adı doğru!"
+
 
       - name: 8. Kernel Derleme (ZyC Clang)
         run: |
