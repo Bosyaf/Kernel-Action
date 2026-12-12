@@ -44,7 +44,7 @@ jobs:
           CLANG_DIR="$GITHUB_WORKSPACE/clang-android"
           mkdir -p "$CLANG_DIR"
 
-          CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r487747c.tar.gz"
+          CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android14-release/clang-r487747c.tar.gz"
 
           echo "Android Clang indiriliyor: $CLANG_URL"
           curl -fLSs "$CLANG_URL" -o clang.tar.gz || {
