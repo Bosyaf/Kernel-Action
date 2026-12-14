@@ -14,7 +14,7 @@ jobs:
     env:
       KBUILD_BUILD_USER: "boss"
       KBUILD_BUILD_HOST: "yaff"
-
+      NCPU: "2"
     steps:
       - name: Maximize Space
         uses: easimon/maximize-build-space@master
@@ -362,8 +362,7 @@ jobs:
             -Wl,--strip-debug \
             -Wl,--icf=safe \
             -Wl,--no-warnings \
-            -Wl,--no-keep-memory \
-            -Wl,--threads=2" \
+            -Wl,--threads=1" \
             Image || { echo "❌ Image derleme HATASI!"; exit 1; }
           IMAGE_TIME=$(($(date +%s) - BUILD_START))
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
