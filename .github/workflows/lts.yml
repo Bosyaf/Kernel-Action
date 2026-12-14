@@ -184,7 +184,22 @@ jobs:
           export PATH="$HOME/toolchains/neutron-clang/bin:$PATH"
           echo "🔍 Aktif Derleyici Kontrolü:"
           clang --version
-          
+          echo "🔧 Bellek optimizasyonu yapılıyor..."
+          sudo sysctl -w vm.overcommit_memory=1
+          sudo sysctl -w vm.swappiness=100
+          sudo sysctl -w vm.vfs_cache_pressure=500
+          sudo sysctl -w vm.dirty_ratio=10
+          sudo sysctl -w vm.dirty_background_ratio=5
+          echo "📊 Mevcut bellek durumu:"
+          free -h
+          echo "📊 Disk durumu:"
+          df -h / $GITHUB_WORKSPACE
+          sed -i 's/^PHONY += all/  /g' Makefile || true
+          touch .scmversion
+          cat << 'EOF' > scripts/check-local-export
+          #!/bin/sh
+          exit 0
+          EOF
           sed -i 's/^PHONY += all/  /g' Makefile || true
           touch .scmversion
           cat << 'EOF' > scripts/check-local-export
@@ -321,7 +336,7 @@ jobs:
           cd common
           export PATH="$HOME/toolchains/neutron-clang/bin:$PATH"
           BUILD_START=$(date +%s)
-          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+          make -j$NCPU O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
