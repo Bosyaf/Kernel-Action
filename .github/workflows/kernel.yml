@@ -187,10 +187,7 @@ jobs:
             fi
           done
           echo "✅ Cerrahi script döngüsü tamamlandı."
-            done
-            echo "----------------------------------------------------"
-            echo "📊 Patch raporu: $PATCH_OK/$PATCH_COUNT başarılı, $PATCH_FAIL atlandı"
-          fi
+            
       - name: 6. Full Kernel Config & Derleme Hazırlığı
         run: |
           cd common
