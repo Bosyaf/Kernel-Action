@@ -108,40 +108,24 @@ jobs:
         run: |
           cd common
           PATCH_DIR="../hjpatches"
-          REPORT_FILE="../patch_fuzz_report.txt"
           echo "🚀 Standart yamalar sırasıyla basılıyor..."
-          : > "$REPORT_FILE"
+          
           for patch_file in $(ls "$PATCH_DIR"/*.patch | sort); do
             filename=$(basename "$patch_file")
             echo "--------------------------------------------------"
             echo "📦 İşleniyor: $filename"
-            applied_fuzz=""
-            for fuzz in 0 1 2 3; do
-              echo "🔎 Fuzz seviyesi $fuzz deniyor..."
-              if patch -p1 --fuzz="$fuzz" --dry-run < "$patch_file" > patch_log.txt 2>&1; then
-                echo "✅ Fuzz=$fuzz denemesi başarılı, yama uygulanıyor..."
-                patch -p1 --fuzz="$fuzz" < "$patch_file" > patch_log.txt 2>&1
-                PATCH_STATUS=$?
-                if [ $PATCH_STATUS -eq 0 ]; then
-                  applied_fuzz="$fuzz"
-                  break
-                fi
-              fi
-            done
+            
+            patch -p1 --fuzz=0 < "$patch_file" > patch_log.txt 2>&1
+            PATCH_STATUS=$?   # Yamadan çıkan sonucu hemen güvene alıyoruz
             head -n 20 patch_log.txt
-            if [ -n "$applied_fuzz" ]; then
-              echo "✅ $filename başarıyla uygulandı. (fuzz=$applied_fuzz)"
-              echo "$filename -> fuzz=$applied_fuzz" >> "$REPORT_FILE"
+            if [ $PATCH_STATUS -eq 0 ]; then
+              echo "✅ $filename başarıyla uygulandı."
             else
-              echo "❌ $filename UYGULANAMADI!"
-              echo "   Fuzz seviyeleri 0, 1, 2 ve 3'ün tamamı denendi."
-              echo "$filename -> UYGULANAMADI (fuzz 0-1-2-3 denendi)" >> "$REPORT_FILE"
+              echo "❌ $filename UYGULANAMADI! Hata detayları yukarıda."
               exit 1
             fi
             rm -f patch_log.txt
           done
-          echo "--------------------------------------------------"
-          echo "📝 Fuzz raporu: $REPORT_FILE"
       - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
@@ -199,7 +183,7 @@ jobs:
           
           # ThinLTO'nun olddefconfig tarafından sıfırlanmasını engeller
           find . -name "Kconfig*" -exec sed -i 's/default LTO_NONE/default LTO_CLANG_THIN/g' {} + || true
-              
+          
           # Ağ Ayarları Mühürlemesi (TCP BBR3 & FQ)
           # -----------------------------------------------------
           DEFCONFIG="arch/arm64/configs/gki_defconfig"
@@ -237,7 +221,6 @@ jobs:
           # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
           # -------------------------------------------------------
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLUSTER
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_SMT
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_250
@@ -326,14 +309,13 @@ jobs:
           cd common
           export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
           BUILD_START=$(date +%s)
-          make -j$NCPU O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
             READELF="llvm-readelf" STRIP="llvm-strip" \
             KCFLAGS="-O2 \
             -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3 \
-            -falign-functions=32 \
             -fomit-frame-pointer \
             -ffunction-sections \
             -fdata-sections \
