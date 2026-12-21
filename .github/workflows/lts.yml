@@ -53,8 +53,8 @@ jobs:
         run: |
           cd common
           echo "📦 [1/5] KernelSU-Next kuruluyor (Bosyaf/Ksu-next)..."
-          git clone --depth=1 https://github.com/Bosyaf/Ksu-next.git KernelSU-Next
-          bash KernelSU-Next/kernel/setup.sh
+          git clone --depth=1 https://github.com/Bosyaf/kowsu.git kowsu
+          bash kowsu/kernel/setup.sh
           echo "✅ [1/5] KernelSU-Next kurulumu tamamlandı!"
           echo "🔥 [2/5] Multi-Manager patch uygulanıyor..."
           PATCH="$GITHUB_WORKSPACE/patches/ksu/ksun-add-more-managers-support.patch"
@@ -71,13 +71,13 @@ jobs:
         run: |
           cd common
           echo "📦 [3/5] SUSFS kuruluyor (Bosyaf/Susfs)..."
-          git clone --depth=1 https://github.com/Bosyaf/Susfs.git susfs4ksu
+          git clone --depth=1 https://github.com/Bosyaf/susfs_6.1.git susfs_6.1
           echo "📦 SUSFS dosyaları kopyalanıyor..."
-          cp -R susfs4ksu/kernel_patches/fs/* ./fs/
-          cp -R susfs4ksu/kernel_patches/include/* ./include/
+          cp -R susfs_6.1/kernel_patches/fs/* ./fs/
+          cp -R susfs_6.1/kernel_patches/include/* ./include/
           echo "✅ [3/5] SUSFS dosyaları kopyalandı!"
           echo "📦 [3.1/5] Ana SUSFS patch uygulanıyor..."
-          SUSFS_PATCH=$(ls susfs4ksu/kernel_patches/50_add_susfs*.patch 2>/dev/null | head -1)
+          SUSFS_PATCH=$(ls susfs_6.1/kernel_patches/50_add_susfs*.patch 2>/dev/null | head -1)
           if [ -n "$SUSFS_PATCH" ]; then
             echo "  → Uygulanıyor: $(basename "$SUSFS_PATCH")"
             patch -p1 < "$SUSFS_PATCH" || true
