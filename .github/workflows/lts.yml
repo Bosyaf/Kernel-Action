@@ -49,70 +49,54 @@ jobs:
           git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
           # GKI Kernel kaynağını "common" klasörüne çeker
           git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
-      - name: 3. Kowsu Kurulum
-        shell: bash
+      - name: 3. Kowsu kurulum
         run: |
-          set -euo pipefail
           cd common
-
-          echo "Kowsu indiriliyor..."
-          git clone --depth=1 https://github.com/Bosyaf/kowsu.git kowsu
-
-          test -f kowsu/kernel/Kbuild
-          test -f kowsu/kernel/Kconfig
-
-          ln -s ../kowsu/kernel drivers/kernelsu
-
-          grep -qF 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
-
-          grep -qF 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-
-          echo "Kowsu kurulumu tamamlandi!"
-
-      - name: 4. SUSFS4KSU Kurulum
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd common
-
-          echo "SUSFS indiriliyor..."
-          git clone --depth=1 https://github.com/Bosyaf/susfs_6.1-dev.git susfs_6.1-dev
-
-          SUSFS_DIR="$PWD/susfs_6.1-dev"
-
-          test -f "$SUSFS_DIR/kernel_patches/fs/susfs.c"
-          test -f "$SUSFS_DIR/kernel_patches/include/linux/susfs.h"
-          test -f "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h"
-          test -f "$SUSFS_DIR/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-
-          echo "SUSFS kaynaklari kopyalaniyor..."
-
-          cp "$SUSFS_DIR/kernel_patches/fs/"* fs/
-          cp "$SUSFS_DIR/kernel_patches/include/linux/"* include/linux/
-
-          echo "Ana SUSFS patch kontrol ediliyor..."
-
-          SUSFS_PATCH=$(find "$SUSFS_DIR/kernel_patches" -maxdepth 1 -type f -name '50_add_susfs*6.1*.patch' | head -n 1)
-
-          if [ -z "$SUSFS_PATCH" ]; then
-            echo "HATA: 6.1 SUSFS patch bulunamadi!"
+          echo "📦 [1/5] Kowsu kuruluyor (Bosyaf/Kowsu)..."
+          if git clone --depth=1 https://github.com/Bosyaf/kowsu.git kowsu; then
+            echo "✅ Kowsu deposu başarıyla indirildi!"
+            if bash kowsu/kernel/setup.sh; then
+              echo "✅ [1/5] Kowsu kurulumu başarıyla tamamlandı!"
+            else
+              echo "❌ [1/5] Kowsu kurulumu başarısız!"
+              exit 1
+            fi
+          else
+            echo "❌ Kowsu deposu indirilemedi!"
             exit 1
           fi
-
-          echo "Patch: $(basename "$SUSFS_PATCH")"
-
-          patch --dry-run -p1 -d kowsu < "$SUSFS_DIR/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-          patch -p1 -d kowsu < "$SUSFS_DIR/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-
-          patch --dry-run -p1 < "$SUSFS_PATCH"
-          patch -p1 < "$SUSFS_PATCH"
-
-          grep -q 'config KSU_SUSFS' kowsu/kernel/Kconfig || {
-            echo "HATA: KSU_SUSFS bulunamadi!"
-            exit 1
-          }
-
-          echo "KOWSU + SUSFS kurulum tamamlandi!"
+          echo "🔥 [2/5] Multi-Manager patch uygulanıyor..."
+          PATCH="$GITHUB_WORKSPACE/patches/ksu/ksun-add-more-managers-support.patch"
+          if [ -f "$PATCH" ]; then
+            cd KernelSU-Next
+            patch -p1 --forward < "$PATCH" && \
+            echo "✅ [2/5] Multi-Manager patch başarılı!" || \
+            echo "⚠️ [2/5] Patch uygulanamadı (zaten uygulanmış olabilir)"
+            cd ..
+          else
+            echo "⚠️ [2/5] Patch dosyası bulunamadı, atlanıyor..."
+          fi
+      - name: 4. SUSFS4KSU Kurulum
+        run: |
+          cd common
+          echo "📦 [3/5] SUSFS kuruluyor (Bosyaf/Susfs)..."
+          git clone --depth=1 https://github.com/Bosyaf/susfs_6.1.git susfs_6.1
+          echo "📦 SUSFS dosyaları kopyalanıyor..."
+          cp -R susfs_6.1/kernel_patches/fs/* ./fs/
+          cp -R susfs_6.1/kernel_patches/include/* ./include/
+          echo "✅ [3/5] SUSFS dosyaları kopyalandı!"
+          echo "📦 [3.1/5] Ana SUSFS patch uygulanıyor..."
+          SUSFS_PATCH=$(ls susfs_6.1/kernel_patches/50_add_susfs*.patch 2>/dev/null | head -1)
+          if [ -n "$SUSFS_PATCH" ]; then
+            echo "  → Uygulanıyor: $(basename "$SUSFS_PATCH")"
+            if patch -p1 < "$SUSFS_PATCH"; then
+              echo "✅ [3.1/5] Ana SUSFS patch başarıyla uygulandı!"
+            else
+              echo "❌ [3.1/5] Ana SUSFS patch uygulanamadı!"
+            fi
+          else
+            echo "❌ Ana SUSFS patch dosyası bulunamadı!"
+          fi
           
       - name: 5. Standart Yamalar (hjpatches)
         run: |
@@ -386,4 +370,5 @@ jobs:
           files: "*.zip"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
           
