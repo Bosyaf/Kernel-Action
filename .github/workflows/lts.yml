@@ -68,7 +68,7 @@ jobs:
           echo "🔥 [2/5] Multi-Manager patch uygulanıyor..."
           PATCH="$GITHUB_WORKSPACE/patches/ksu/ksun-add-more-managers-support.patch"
           if [ -f "$PATCH" ]; then
-            cd KernelSU-Next
+            cd kowsu
             patch -p1 --forward < "$PATCH" && \
             echo "✅ [2/5] Multi-Manager patch başarılı!" || \
             echo "⚠️ [2/5] Patch uygulanamadı (zaten uygulanmış olabilir)"
