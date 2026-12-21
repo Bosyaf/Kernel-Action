@@ -52,10 +52,19 @@ jobs:
       - name: 3. Kowsu kurulum
         run: |
           cd common
-          echo "📦 [1/5] KernelSU-Next kuruluyor (Bosyaf/Ksu-next)..."
-          git clone --depth=1 https://github.com/Bosyaf/kowsu.git kowsu
-          bash kowsu/kernel/setup.sh
-          echo "✅ [1/5] KernelSU-Next kurulumu tamamlandı!"
+          echo "📦 [1/5] Kowsu kuruluyor (Bosyaf/Kowsu)..."
+          if git clone --depth=1 https://github.com/Bosyaf/kowsu.git kowsu; then
+            echo "✅ Kowsu deposu başarıyla indirildi!"
+            if bash kowsu/kernel/setup.sh; then
+              echo "✅ [1/5] Kowsu kurulumu başarıyla tamamlandı!"
+            else
+              echo "❌ [1/5] Kowsu kurulumu başarısız!"
+              exit 1
+            fi
+          else
+            echo "❌ Kowsu deposu indirilemedi!"
+            exit 1
+          fi
           
       - name: 4. SUSFS4KSU Kurulum
         run: |
@@ -70,8 +79,14 @@ jobs:
           SUSFS_PATCH=$(ls susfs_6.1/kernel_patches/50_add_susfs*.patch 2>/dev/null | head -1)
           if [ -n "$SUSFS_PATCH" ]; then
             echo "  → Uygulanıyor: $(basename "$SUSFS_PATCH")"
-            patch -p1 < "$SUSFS_PATCH" || true
-            echo "✅ [3.1/5] Ana SUSFS patch uygulandı!"
+            if patch -p1 < "$SUSFS_PATCH"; then
+              echo "✅ [3.1/5] Ana SUSFS patch başarıyla uygulandı!"
+            else
+              echo "❌ [3.1/5] Ana SUSFS patch uygulanamadı!"
+            fi
+          else
+            echo "❌ Ana SUSFS patch dosyası bulunamadı!"
+          fi
           
       - name: 5. Standart Yamalar (hjpatches)
         run: |
