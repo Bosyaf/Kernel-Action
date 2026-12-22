@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
-      KBUILD_BUILD_USER: "caglar"
-      KBUILD_BUILD_HOST: "guvenc"
+      KBUILD_BUILD_USER: "boss"
+      KBUILD_BUILD_HOST: "yaff"
       NCPU: "2"
 
     steps:
@@ -342,7 +342,8 @@ jobs:
             CC=clang LD=ld.lld HOSTCC=clang HOSTCXX=clang++ HOSTLD=ld.lld
             AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
           )
-          KCF="-O2 -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse -fomit-frame-pointer -ffunction-sections -fdata-sections -Wno-error -Wno-format -Wno-format-extra-args -Wno-constant-logical-operand"
+          KCF="-O2 -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3 -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-math-errno -fno-semantic-interposition -Wno-error -Wno-format -Wno-format-extra-args -Wno-constant-logical-operand -Wno-unused-variable -Wno-address-of-packed-member"
+          KLD="-Wl,-O2 -Wl,--gc-sections -Wl,--as-needed -Wl,--strip-debug -Wl,--icf=safe -Wl,--sort-common -Wl,--no-warnings"
           make -j"$NCPU" "${COMMON_ARGS[@]}" KCFLAGS="$KCF" Image \
             || { echo "❌ Image derleme HATASI!"; free -h; exit 1; }
           TOTAL_TIME=$(($(date +%s) - BUILD_START))
@@ -363,10 +364,7 @@ jobs:
           sed -i 's/kernel.string=.*/kernel.string=CG+ Galadriel Kernel/' anykernel.sh
           sed -i 's/do.devicecheck=1/do.devicecheck=0/' anykernel.sh
           sed -i 's/is_slot_device=0/is_slot_device=auto/' anykernel.sh
-          sed -i '/is_slot_device=auto/a device.name4=xiaomi14' anykernel.sh
-          sed -i '/is_slot_device=auto/a device.name3=aurora' anykernel.sh
-          sed -i '/is_slot_device=auto/a device.name2=shennong' anykernel.sh
-          sed -i '/is_slot_device=auto/a device.name1=houji' anykernel.sh
+          sed -i '/is_slot_device=auto/a device.name1=houji\ndevice.name2=shennong\ndevice.name3=aurora\ndevice.name4=xiaomi14' anykernel.sh
           cp ../common/out/arch/arm64/boot/Image .
           zip -r "../CG-Galadriel.zip" ./*
           echo "📦 Paket boyutu: $(du -h ../CG-Galadriel.zip | cut -f1)"
@@ -374,7 +372,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.BOOTHASH }}
-          name: "CG+ Galadriel (ZyC Clang Full LTO)"
+          name: "CG+ Galadriel ( Clang 24)"
           files: "*.zip"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
