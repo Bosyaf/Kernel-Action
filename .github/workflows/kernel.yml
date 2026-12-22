@@ -336,21 +336,16 @@ jobs:
         run: |
           cd common
           export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
-
           echo "📊 Derleme öncesi bellek durumu:"
           free -h
           swapon --show
-
           # Bellek izleyici (5 dk aralıkla)
           ( while true; do echo "[mem $(date +%H:%M:%S)]"; free -m | sed -n '2,3p'; sleep 300; done ) &
           MON_PID=$!
           trap 'kill $MON_PID 2>/dev/null || true' EXIT
-
           sudo sh -c 'sync; echo 1 > /proc/sys/vm/drop_caches'
-
           BUILD_START=$(date +%s)
           echo "🔥 Full LTO kernel derlemesi başlıyor (NCPU=$NCPU)..."
-
           COMMON_ARGS=(
             O=out ARCH=arm64 LLVM=1 LLVM_IAS=1
             CROSS_COMPILE=aarch64-linux-gnu-
@@ -359,22 +354,11 @@ jobs:
             AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
           )
           KCF="-O2 -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse -fomit-frame-pointer -ffunction-sections -fdata-sections -Wno-error -Wno-format -Wno-format-extra-args -Wno-constant-logical-operand"
-
-          # Image: en RAM yoğun adım (Full LTO link), düşük paralellik
           make -j"$NCPU" "${COMMON_ARGS[@]}" KCFLAGS="$KCF" Image \
             || { echo "❌ Image derleme HATASI!"; free -h; exit 1; }
-          IMAGE_TIME=$(($(date +%s) - BUILD_START))
-          echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
-          echo "📊 Image sonrası bellek durumu:"
-          free -h
-
-          MODULE_START=$(date +%s)
-          make -j"$NCPU" "${COMMON_ARGS[@]}" KCFLAGS="$KCF" modules \
-            || { echo "❌ Modül derleme HATASI!"; free -h; exit 1; }
-          MODULE_TIME=$(($(date +%s) - MODULE_START))
-          echo "✅ Modül derleme süresi: $((MODULE_TIME/60)) dakika $((MODULE_TIME%60)) saniye"
           TOTAL_TIME=$(($(date +%s) - BUILD_START))
           echo "🎉 TOPLAM derleme süresi: $((TOTAL_TIME/60)) dakika $((TOTAL_TIME%60)) saniye"
+          free -h
           echo "BOOTHASH=Galadriel-Victory-$(date +%s%N | cut -c1-10)" >> "$GITHUB_ENV"
 
       - name: 8. AnyKernel3 Paketleme
@@ -388,11 +372,8 @@ jobs:
           device.name3=aurora
           device.name4=xiaomi14' anykernel.sh
           cp ../common/out/arch/arm64/boot/Image .
-          mkdir -p modules/vendor/lib/modules
-          find ../common/out -name "*.ko" -exec cp {} modules/vendor/lib/modules/ ;
           zip -r "../CG-Galadriel.zip" ./*
           echo "📦 Paket boyutu: $(du -h ../CG-Galadriel.zip | cut -f1)"
-
       - name: 9. Release Yükle
         uses: softprops/action-gh-release@v2
         with:
