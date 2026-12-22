@@ -198,7 +198,7 @@ jobs:
           [ -x ./scripts/config ] || chmod +x ./scripts/config || true
           
           # ThinLTO'nun olddefconfig tarafından sıfırlanmasını engeller
-          find . -name "Kconfig*" -exec sed -i 's/default LTO_NONE/default LTO_CLANG_THIN/g' {} + || true
+          ###find . -name "Kconfig*" -exec sed -i 's/default LTO_NONE/default LTO_CLANG_THIN/g' {} + || true
           
           # Ağ Ayarları Mühürlemesi (TCP BBR3 & FQ)
           # -----------------------------------------------------
@@ -260,13 +260,13 @@ jobs:
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG_THIN
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_HAS_LTO_CLANG
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG
           # Alternatifleri (None ve Full) ZORLA Kapatıyoruz:
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_NONE
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_NONE
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG_FULL
           # ThinLTO'yu ZORLA Açıyoruz:
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG_THIN
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG_THIN
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_NONE
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_VOLUNTARY
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT
