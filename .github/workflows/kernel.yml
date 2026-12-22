@@ -9,11 +9,11 @@ on:
 
 jobs:
   build-kernel:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 420
     env:
-      KBUILD_BUILD_USER: "boss"
-      KBUILD_BUILD_HOST: "yaff"
+      KBUILD_BUILD_USER: "caglar"
+      KBUILD_BUILD_HOST: "guvenc"
       NCPU: "2"
 
     steps:
@@ -52,9 +52,8 @@ jobs:
           echo "✅ Clang İndirildi ve PATH'e eklendi!"
       - name: 2. Kaynakları Çek
         run: |
-          git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
-          # GKI Kernel kaynağını "common" klasörüne çeker
-          git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
+          git clone https://github.com/osm0sis/AnyKernel3.git --depth 1 AnyKernel3
+          git clone -b android14-6.1-staging https://github.com/Bosyaf/lineage_6.1.193.git --depth=1 common
       - name: 3. KernelSU-Next & Multi-Manager Desteği
         run: |
           cd common
@@ -110,84 +109,34 @@ jobs:
           find . -name "*.rej" -delete 2>/dev/null || true
           rm -rf susfs4ksu
           echo "🎉 Tüm adımlar tamamlandı!"
-          
-      - name: 5. Standart Yamalar (hjpatches)
+      - name: 5.5. Özel Performans (Bosyaf Patches)
         run: |
           cd common
-          PATCH_DIR="../hjpatches"
-          REPORT_FILE="../patch_fuzz_report.txt"
-          echo "🚀 Standart yamalar sırasıyla basılıyor..."
-          : > "$REPORT_FILE"
-          for patch_file in $(ls "$PATCH_DIR"/*.patch | sort); do
-            filename=$(basename "$patch_file")
-            echo "--------------------------------------------------"
-            echo "📦 İşleniyor: $filename"
-            applied_fuzz=""
-            for fuzz in 0 1 2 3; do
-              echo "🔎 Fuzz seviyesi $fuzz deniyor..."
-              if patch -p1 --fuzz="$fuzz" --dry-run < "$patch_file" > patch_log.txt 2>&1; then
-                echo "✅ Fuzz=$fuzz denemesi başarılı, yama uygulanıyor..."
-                patch -p1 --fuzz="$fuzz" < "$patch_file" > patch_log.txt 2>&1
-                PATCH_STATUS=$?
-                if [ $PATCH_STATUS -eq 0 ]; then
-                  applied_fuzz="$fuzz"
-                  break
-                fi
+          echo "🔥 Repo içerisindeki özel yamalar uygulanıyor..."
+          PATCH_DIR="../patches"
+          if [ ! -d "$PATCH_DIR" ]; then
+            echo "❌ HATA: $PATCH_DIR dizini bulunamadı!"
+          else
+            PATCH_COUNT=0
+            PATCH_OK=0
+            PATCH_FAIL=0
+            for patch_file in "$PATCH_DIR"/*.patch; do
+              [ -f "$patch_file" ] || continue
+              PATCH_COUNT=$((PATCH_COUNT+1))
+              filename=$(basename "$patch_file")
+              echo "----------------------------------------------------"
+              echo "📦 İşleniyor: $filename"
+              if patch -p1 --forward < "$patch_file"; then
+                echo "✅ BAŞARILI: $filename"
+                PATCH_OK=$((PATCH_OK+1))
+              else
+                echo "❌ ATLANDI: $filename"
+                PATCH_FAIL=$((PATCH_FAIL+1))
               fi
             done
-            head -n 20 patch_log.txt
-            if [ -n "$applied_fuzz" ]; then
-              echo "✅ $filename başarıyla uygulandı. (fuzz=$applied_fuzz)"
-              echo "$filename -> fuzz=$applied_fuzz" >> "$REPORT_FILE"
-            else
-              echo "❌ $filename UYGULANAMADI!"
-              echo "   Fuzz seviyeleri 0, 1, 2 ve 3'ün tamamı denendi."
-              echo "$filename -> UYGULANAMADI (fuzz 0-1-2-3 denendi)" >> "$REPORT_FILE"
-              exit 1
-            fi
-            rm -f patch_log.txt
-          done
-          echo "--------------------------------------------------"
-          echo "📝 Fuzz raporu: $REPORT_FILE"
-      - name: 6. Cerrahi Scriptler (hjshpy)
-        run: |
-          cd common
-          KERNEL_SRC_ABS=$(pwd)
-          SCRIPT_ROOT="../hjshpy"
-          echo "🚀 Cerrahi scriptler başlatılıyor..."
-          
-          for sub_dir in $(ls -d "$SCRIPT_ROOT"/*/ 2>/dev/null | sort); do
-            if [ -d "$sub_dir" ]; then
-              dir_name=$(basename "$sub_dir")
-              echo "--------------------------------------------------"
-              echo "💉 Klasör Grubu: $dir_name"
-              
-              sh_file=$(find "$sub_dir" -maxdepth 1 -name "*.sh" | head -n 1)
-              
-              if [ -n "$sh_file" ]; then
-                script_name=$(basename "$sh_file")
-                echo "⚙️ Çalıştırılıyor: $script_name"
-                
-                cd "$sub_dir"
-                chmod +x "$script_name"
-                export KERNEL_SRC="$KERNEL_SRC_ABS"
-                
-                ./"$script_name" 2>&1 | tee script_run.log | head -n 20
-                
-                if [ ${PIPESTATUS[0]} -eq 0 ]; then
-                  echo "✅ $script_name başarıyla bitti."
-                else
-                  echo "⚠️ $script_name HATA VERDİ! Ama atlanıyor, sıradaki script çalıştırılacak."
-                fi
-                
-                cd "$KERNEL_SRC_ABS"
-              else
-                echo "⚠️ $dir_name içinde .sh dosyası bulunamadı, atlanıyor."
-              fi
-            fi
-          done
-          echo "✅ Cerrahi script döngüsü tamamlandı."
-            
+            echo "----------------------------------------------------"
+            echo "📊 Patch raporu: $PATCH_OK/$PATCH_COUNT başarılı, $PATCH_FAIL atlandı"
+          fi
       - name: 6. Full Kernel Config & Derleme Hazırlığı
         run: |
           cd common
@@ -212,32 +161,10 @@ jobs:
           exit 0
           EOF
           chmod +x scripts/check-local-export
-          # Ağ Ayarları Mühürlemesi (TCP BBR3 & FQ)
-          # -----------------------------------------------------
-          DEFCONFIG="arch/arm64/configs/gki_defconfig"
-          sed -i '/CONFIG_DEFAULT_TCP_CONG/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_NET_SCH/d' $DEFCONFIG
-          sed -i '/CONFIG_NET_SCH_DEFAULT/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_FQ/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_PFIFO_FAST/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_CUBIC/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_BBR/d' $DEFCONFIG
-          
-          cat << 'EOF' | sed 's/^[[:space:]]*//' >> $DEFCONFIG
-          CONFIG_TCP_CONG_ADVANCED=y
-          CONFIG_TCP_CONG_BBR3=y
-          CONFIG_DEFAULT_BBR3=y
-          CONFIG_DEFAULT_TCP_CONG="bbr3"
-          CONFIG_NET_SCH_FQ=y
-          CONFIG_NET_SCH_CAKE=y
-          CONFIG_NET_SCH_DEFAULT=y
-          CONFIG_DEFAULT_FQ=y
-          CONFIG_DEFAULT_NET_SCH="fq"
-          EOF
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" STRIP="llvm-strip" \
-            gki_defconfig
+            houji_defconfig
           CONFIG_FILE="out/.config"
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0"
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
@@ -245,10 +172,8 @@ jobs:
           # -----------------------------------------------------
           # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
           # -------------------------------------------------------
-          
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLUSTER
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_SCHED_SMT
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_RCU_TRACE
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_250
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_HZ_300
@@ -298,7 +223,7 @@ jobs:
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_REDUCED
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_COMPRESSED
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_SPLIT
-          ##./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_DWARF4
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_DWARF4
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_DWARF5
           # -----------------------------------------------------
           # 5. KERNELSU & SUSFS MODÜLLERİ
@@ -348,28 +273,54 @@ jobs:
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" STRIP="llvm-strip" \
             KCFLAGS="-O2 \
-            -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3 \
+            -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse \
             -fomit-frame-pointer \
             -ffunction-sections \
             -fdata-sections \
-            -fno-stack-protector \
-            -fstrict-aliasing \
-            -fno-unwind-tables \
-            -fno-asynchronous-unwind-tables \
-            -Wno-unused-command-line-argument \
             -Wno-error \
             -Wno-format \
             -Wno-format-extra-args \
-            -Wno-constant-logical-operand \
-            -Wno-unused-variable \
-            -Wno-address-of-packed-member" \
+            -Wno-constant-logical-operand" \
             KLDFLAGS="-Wl,--gc-sections \
             -Wl,--as-needed \
             -Wl,--strip-debug \
             -Wl,--icf=safe \
+            -Wl,-O2 \
             -Wl,--threads=1" \
             Image || { echo "❌ Image derleme HATASI!"; exit 1; }
-        
+          IMAGE_TIME=$(($(date +%s) - BUILD_START))
+          echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
+          echo "📊 Image sonrası bellek durumu:"
+          free -h
+          # ======================================================
+          # Sonra modüller - Image'den sonra daha hafif
+          # Biraz daha paralel olabilir
+          # ======================================================
+          MODULE_START=$(date +%s)
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
+            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" STRIP="llvm-strip" \
+            KCFLAGS="-O2 \
+            -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse \
+            -fomit-frame-pointer \
+            -ffunction-sections \
+            -fdata-sections \
+            -Wno-error \
+            -Wno-format \
+            -Wno-format-extra-args \
+            -Wno-constant-logical-operand" \
+            KLDFLAGS="-Wl,--gc-sections \
+            -Wl,--as-needed \
+            -Wl,--strip-debug \
+            -Wl,--icf=safe \
+            -Wl,-O2 \
+            -Wl,--threads=1" \
+            modules || { echo "❌ Modül derleme HATASI!"; exit 1; }
+          MODULE_TIME=$(($(date +%s) - MODULE_START))
+          echo "✅ Modül derleme süresi: $((MODULE_TIME/60)) dakika $((MODULE_TIME%60)) saniye"
+          TOTAL_TIME=$(($(date +%s) - BUILD_START))
+          echo "🎉 TOPLAM derleme süresi: $((TOTAL_TIME/60)) dakika $((TOTAL_TIME%60)) saniye"
           echo "BOOTHASH=Galadriel-Victory-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
       - name: 8. AnyKernel3 Paketleme
         run: |
@@ -391,3 +342,4 @@ jobs:
           files: "*.zip"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
