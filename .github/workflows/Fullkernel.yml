@@ -1,4 +1,4 @@
-name: CG+ Galadriel (ZyC Clang Full LTO)
+name: CG+ Galadriel (Full LTO)
 
 permissions:
   contents: write
