@@ -313,9 +313,9 @@ jobs:
           sed -i 's/do.devicecheck=1/do.devicecheck=0/' anykernel.sh
           sed -i 's/is_slot_device=0/is_slot_device=auto/' anykernel.sh
           sed -i '/is_slot_device=auto/a device.name1=houji
-device.name2=shennong
-device.name3=aurora
-device.name4=xiaomi14' anykernel.sh
+          device.name2=shennong
+          device.name3=aurora
+          device.name4=xiaomi14' anykernel.sh
           cp ../common/out/arch/arm64/boot/Image .
           zip -r "../CG-Galadriel.zip" ./*
           echo "📦 Paket boyutu: $(du -h ../CG-Galadriel.zip | cut -f1)"
