@@ -49,61 +49,97 @@ jobs:
           git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
           # GKI Kernel kaynağını "common" klasörüne çeker
           git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
-      - name: 3. KernelSU-Next & Multi-Manager Desteği
+      
+      - name: 3. SukiSU-Nova Kurulumu
+        shell: bash
         run: |
+          set -euo pipefail
           cd common
-          echo "📦 [1/5] KernelSU-Next kuruluyor (Bosyaf/Ksu-next)..."
-          git clone --depth=1 https://github.com/Bosyaf/Ksu-next.git KernelSU-Next
-          bash KernelSU-Next/kernel/setup.sh
-          echo "✅ [1/5] KernelSU-Next kurulumu tamamlandı!"
-          echo "🔥 [2/5] Multi-Manager patch uygulanıyor..."
-          PATCH="$GITHUB_WORKSPACE/patches/ksu/ksun-add-more-managers-support.patch"
-          if [ -f "$PATCH" ]; then
-            cd KernelSU-Next
-            patch -p1 --forward < "$PATCH" && \
-            echo "✅ [2/5] Multi-Manager patch başarılı!" || \
-            echo "⚠️ [2/5] Patch uygulanamadı (zaten uygulanmış olabilir)"
-            cd ..
-          else
-            echo "⚠️ [2/5] Patch dosyası bulunamadı, atlanıyor..."
+
+          echo "📦 SukiSU-Nova builtin dalı indiriliyor..."
+          git clone --filter=blob:none \
+            https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
+
+          git -C KernelSU checkout builtin
+
+          echo "===== SUKISU-NOVA SOURCE ====="
+          git -C KernelSU log -1 --format='%H %s'
+          echo "Commit count: $(git -C KernelSU rev-list --count HEAD)"
+
+          test -d KernelSU/kernel
+          test -f KernelSU/kernel/Kconfig
+
+          echo "📦 KernelSU bağlantısı oluşturuluyor..."
+          rm -rf drivers/kernelsu
+          ln -sf "$(realpath --relative-to=drivers KernelSU/kernel)" drivers/kernelsu
+
+          if ! grep -q 'kernelsu' drivers/Makefile; then
+            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
           fi
-      - name: 4. SUSFS4KSU Kurulumu ve Fixler
+
+          if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
+            sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          fi
+
+          echo "===== KSU KCONFIG ====="
+          grep -E '^(menu)?config KSU' drivers/kernelsu/Kconfig || true
+
+          echo "===== KSU INTEGRATION ====="
+          ls -l drivers/kernelsu
+          grep -n 'kernelsu' drivers/Makefile drivers/Kconfig
+
+          echo "✅ SukiSU-Nova kurulumu tamamlandı!"
+
+      
+      - name: 4. SUSFS Official Kurulumu
+        shell: bash
         run: |
+          set -euo pipefail
+
+          SUSFS_DIR="$RUNNER_TEMP/susfs4ksu"
+
+          echo "📦 Resmî SUSFS gki-android14-6.1 dalı indiriliyor..."
+
+          git clone --depth=1 --branch gki-android14-6.1 \
+            https://gitlab.com/simonpunk/susfs4ksu.git \
+            "$SUSFS_DIR"
+
+          echo "===== SUSFS SOURCE ====="
+          git -C "$SUSFS_DIR" log -1 --format='%H %s'
+
+          grep -rn 'SUSFS_VERSION' \
+            "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" || true
+
+          SUSFS_PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android14-6.1.patch"
+
+          if [ ! -f "$SUSFS_PATCH" ]; then
+            echo "::error::Official SUSFS patch bulunamadı!"
+            exit 1
+          fi
+
           cd common
-          echo "📦 [3/5] SUSFS kuruluyor (Bosyaf/Susfs)..."
-          git clone --depth=1 https://github.com/Bosyaf/Susfs.git susfs4ksu
-          echo "📦 SUSFS dosyaları kopyalanıyor..."
-          cp -R susfs4ksu/kernel_patches/fs/* ./fs/
-          cp -R susfs4ksu/kernel_patches/include/* ./include/
-          echo "✅ [3/5] SUSFS dosyaları kopyalandı!"
-          echo "📦 [3.1/5] Ana SUSFS patch uygulanıyor..."
-          SUSFS_PATCH=$(ls susfs4ksu/kernel_patches/50_add_susfs*.patch 2>/dev/null | head -1)
-          if [ -n "$SUSFS_PATCH" ]; then
-            echo "  → Uygulanıyor: $(basename "$SUSFS_PATCH")"
-            patch -p1 < "$SUSFS_PATCH" || true
-            echo "✅ [3.1/5] Ana SUSFS patch uygulandı!"
-          else
-            echo "⚠️ [3.1/5] Patch dosyası bulunamadı, atlanıyor..."
+
+          echo "📦 SUSFS fs dosyaları kopyalanıyor..."
+          cp -v "$SUSFS_DIR"/kernel_patches/fs/* fs/
+
+          echo "📦 SUSFS include/linux dosyaları kopyalanıyor..."
+          cp -v "$SUSFS_DIR"/kernel_patches/include/linux/* include/linux/
+
+          echo "📦 Ana SUSFS patch uygulanıyor..."
+          patch -p1 --no-backup-if-mismatch < "$SUSFS_PATCH"
+
+          if find . -name '*.rej' -not -path './KernelSU/*' | grep -q .; then
+            echo "::error::SUSFS patch başarısız, .rej dosyaları bulundu!"
+            find . -name '*.rej' -not -path './KernelSU/*' -print -exec cat {} \;
+            exit 1
           fi
-          echo "📦 [4/5] fs_namespace.patch uygulanıyor..."
-          wget -q "https://raw.githubusercontent.com/Bosyaf/Kernel-Action/main/fs_namespace.patch" -O fs_namespace.patch || \
-          curl -LSs "https://raw.githubusercontent.com/Bosyaf/Kernel-Action/main/fs_namespace.patch" -o fs_namespace.patch
-          if [ -f fs_namespace.patch ]; then
-            patch -p1 < fs_namespace.patch || true
-            echo "✅ [4/5] fs_namespace.patch uygulandı!"
-          else
-            echo "⚠️ [4/5] Patch bulunamadı"
-          fi
-          rm -f fs_namespace.patch
-          echo "🛡️ [5/5] SUSFS Dentry Check Fix (Canlı Yama) uygulanıyor..."
-          sed -i 's/return (base->d_inode->i_mapping->flags & BIT_ANDROID_DATA_ROOT_DIR);/return (base \&\& !IS_ERR(base) \&\& base->d_inode \&\& (base->d_inode->i_mapping->flags \& BIT_ANDROID_DATA_ROOT_DIR));/g' fs/susfs.c
-          sed -i 's/return (base->d_inode->i_mapping->flags & BIT_ANDROID_SDCARD_ROOT_DIR);/return (base \&\& !IS_ERR(base) \&\& base->d_inode \&\& (base->d_inode->i_mapping->flags \& BIT_ANDROID_SDCARD_ROOT_DIR));/g' fs/susfs.c
-          # HOUJI CUSTOM FIX: True/False çakışmasını gideren Canlı Yama
-          sed -i 's/extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;/extern struct static_key_false susfs_is_sdcard_android_data_not_decrypted;/g' fs/namespace.c
-          echo "✅ [5/5] Canlı Yama Başarılı!"
-          find . -name "*.rej" -delete 2>/dev/null || true
-          rm -rf susfs4ksu
-          echo "🎉 Tüm adımlar tamamlandı!"
+
+          echo "✅ Resmî SUSFS patch başarıyla uygulandı!"
+
+          rm -rf "$SUSFS_DIR"
+
+          echo "🎉 SukiSU-Nova + SUSFS entegrasyonu tamamlandı!"
+
       - name: 5. Standart Yamalar (hjpatches)
         run: |
           cd common
