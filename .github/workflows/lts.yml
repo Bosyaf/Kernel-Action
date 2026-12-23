@@ -49,63 +49,101 @@ jobs:
           git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
           # GKI Kernel kaynağını "common" klasörüne çeker
           git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
-            
-      - name: 3. KernelSU-Next & Multi-Manager Desteği
+           
+      - name: 3. SukiSU-Nova Kurulumu
+        shell: bash
         run: |
+          set -euo pipefail
           cd common
-          echo "📦 [1/5] KernelSU-Next kuruluyor (Bosyaf/Ksu-next)..."
-          git clone --depth=1 https://github.com/Bosyaf/Ksu-next.git KernelSU-Next
-          bash KernelSU-Next/kernel/setup.sh
-          echo "✅ [1/5] KernelSU-Next kurulumu tamamlandı!"
-          echo "🔥 [2/5] Multi-Manager patch uygulanıyor..."
-          PATCH="$GITHUB_WORKSPACE/patches/ksu/ksun-add-more-managers-support.patch"
-          if [ -f "$PATCH" ]; then
-            cd KernelSU-Next
-            patch -p1 --forward < "$PATCH" && \
-            echo "✅ [2/5] Multi-Manager patch başarılı!" || \
-            echo "⚠️ [2/5] Patch uygulanamadı (zaten uygulanmış olabilir)"
-            cd ..
-          else
-            echo "⚠️ [2/5] Patch dosyası bulunamadı, atlanıyor..."
+          echo "📦 Bosyaf/Nova builtin dalı indiriliyor..."
+          git clone --depth=1 --single-branch --branch builtin \
+            https://github.com/Bosyaf/Nova.git KernelSU
+          echo "===== SUKISU-NOVA SOURCE ====="
+          echo "Repository: https://github.com/Bosyaf/Nova"
+          echo "Branch: $(git -C KernelSU branch --show-current)"
+          git -C KernelSU log -1 --format='Commit: %H%nSubject: %s'
+          echo "Commit count: $(git -C KernelSU rev-list --count HEAD)"
+          echo "===== SUKISU-NOVA FILE CHECK ====="
+          test -d KernelSU/kernel
+          test -f KernelSU/kernel/Kconfig
+          test -f KernelSU/kernel/Makefile
+          test -e KernelSU/uapi
+          test -d KernelSU/kernel/include/uapi
+          echo "Kernel directory:"
+          ls -ld KernelSU/kernel
+          echo "UAPI symlink:"
+          ls -ld KernelSU/uapi
+          echo "UAPI target:"
+          readlink KernelSU/uapi
+          test -d KernelSU/uapi
+          echo "📦 KernelSU bağlantısı oluşturuluyor..."
+          rm -rf drivers/kernelsu
+          ln -sf "$(realpath --relative-to=drivers KernelSU/kernel)" drivers/kernelsu
+          if ! grep -q 'kernelsu' drivers/Makefile; then
+            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
           fi
-      - name: 4. SUSFS4KSU Kurulumu ve Fixler
-        run: |
-          cd common
-          echo "📦 [3/5] SUSFS kuruluyor (Bosyaf/Susfs)..."
-          git clone --depth=1 https://github.com/Bosyaf/Susfs.git susfs4ksu
-          echo "📦 SUSFS dosyaları kopyalanıyor..."
-          cp -R susfs4ksu/kernel_patches/fs/* ./fs/
-          cp -R susfs4ksu/kernel_patches/include/* ./include/
-          echo "✅ [3/5] SUSFS dosyaları kopyalandı!"
-          echo "📦 [3.1/5] Ana SUSFS patch uygulanıyor..."
-          SUSFS_PATCH=$(ls susfs4ksu/kernel_patches/50_add_susfs*.patch 2>/dev/null | head -1)
-          if [ -n "$SUSFS_PATCH" ]; then
-            echo "  → Uygulanıyor: $(basename "$SUSFS_PATCH")"
-            patch -p1 < "$SUSFS_PATCH" || true
-            echo "✅ [3.1/5] Ana SUSFS patch uygulandı!"
-          else
-            echo "⚠️ [3.1/5] Patch dosyası bulunamadı, atlanıyor..."
+          if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
+            sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
           fi
-          echo "📦 [4/5] fs_namespace.patch uygulanıyor..."
-          wget -q "https://raw.githubusercontent.com/Bosyaf/Kernel-Action/main/fs_namespace.patch" -O fs_namespace.patch || \
-          curl -LSs "https://raw.githubusercontent.com/Bosyaf/Kernel-Action/main/fs_namespace.patch" -o fs_namespace.patch
-          if [ -f fs_namespace.patch ]; then
-            patch -p1 < fs_namespace.patch || true
-            echo "✅ [4/5] fs_namespace.patch uygulandı!"
-          else
-            echo "⚠️ [4/5] Patch bulunamadı"
-          fi
-          rm -f fs_namespace.patch
-          echo "🛡️ [5/5] SUSFS Dentry Check Fix (Canlı Yama) uygulanıyor..."
-          sed -i 's/return (base->d_inode->i_mapping->flags & BIT_ANDROID_DATA_ROOT_DIR);/return (base \&\& !IS_ERR(base) \&\& base->d_inode \&\& (base->d_inode->i_mapping->flags \& BIT_ANDROID_DATA_ROOT_DIR));/g' fs/susfs.c
-          sed -i 's/return (base->d_inode->i_mapping->flags & BIT_ANDROID_SDCARD_ROOT_DIR);/return (base \&\& !IS_ERR(base) \&\& base->d_inode \&\& (base->d_inode->i_mapping->flags \& BIT_ANDROID_SDCARD_ROOT_DIR));/g' fs/susfs.c
-          # HOUJI CUSTOM FIX: True/False çakışmasını gideren Canlı Yama
-          sed -i 's/extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;/extern struct static_key_false susfs_is_sdcard_android_data_not_decrypted;/g' fs/namespace.c
-          echo "✅ [5/5] Canlı Yama Başarılı!"
-          find . -name "*.rej" -delete 2>/dev/null || true
-          rm -rf susfs4ksu
-          echo "🎉 Tüm adımlar tamamlandı!"
+          echo "===== KSU KCONFIG ====="
+          grep -E '^(menu)?config KSU' drivers/kernelsu/Kconfig || true
+          echo "===== KSU INTEGRATION ====="
+          ls -ld drivers/kernelsu
+          readlink drivers/kernelsu
+          grep -n 'kernelsu' drivers/Makefile drivers/Kconfig
+          echo "✅ SukiSU-Nova kurulumu tamamlandı!"
       
+      - name: 4. SUSFS Official Kurulumu
+        shell: bash
+        run: |
+          set -euo pipefail
+          SUSFS_DIR="$RUNNER_TEMP/susfs4ksu"
+          echo "📦 Bosyaf/Novasu gki-android14-6.1 dalı indiriliyor..."
+          git clone --depth=1 --single-branch --branch gki-android14-6.1 \
+            https://github.com/Bosyaf/Novasu.git \
+            "$SUSFS_DIR"
+          echo "===== SUSFS SOURCE ====="
+          echo "Repository: https://github.com/Bosyaf/Novasu"
+          echo "Branch: $(git -C "$SUSFS_DIR" branch --show-current)"
+          git -C "$SUSFS_DIR" log -1 --format='Commit: %H%nSubject: %s'
+          echo "Commit count: $(git -C "$SUSFS_DIR" rev-list --count HEAD)"
+          echo "===== SUSFS FILE CHECK ====="
+          test -d "$SUSFS_DIR/kernel_patches/fs"
+          test -d "$SUSFS_DIR/kernel_patches/include/linux"
+          SUSFS_PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android14-6.1.patch"
+          if [ ! -f "$SUSFS_PATCH" ]; then
+            echo "::error::Official SUSFS patch bulunamadı!"
+            find "$SUSFS_DIR" -maxdepth 3 -type f | sort
+            exit 1
+          fi
+          echo "SUSFS patch: $SUSFS_PATCH"
+          echo "SUSFS version information:"
+          grep -rn 'SUSFS_VERSION' \
+            "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" || true
+          echo "===== SUSFS FILES ====="
+          find "$SUSFS_DIR/kernel_patches/fs" -maxdepth 1 -type f -print
+          find "$SUSFS_DIR/kernel_patches/include/linux" -maxdepth 1 -type f -print
+          cd common
+          echo "📦 SUSFS fs dosyaları kopyalanıyor..."
+          cp -v "$SUSFS_DIR"/kernel_patches/fs/* fs/
+          echo "📦 SUSFS include/linux dosyaları kopyalanıyor..."
+          cp -v "$SUSFS_DIR"/kernel_patches/include/linux/* include/linux/
+          echo "📦 Ana SUSFS patch uygulanıyor..."
+          patch -p1 --no-backup-if-mismatch < "$SUSFS_PATCH"
+          if find . -name '*.rej' -not -path './KernelSU/*' | grep -q .; then
+            echo "::error::SUSFS patch başarısız, .rej dosyaları bulundu!"
+            find . -name '*.rej' -not -path './KernelSU/*' -print -exec cat {} \;
+            exit 1
+          fi
+          echo "===== SUSFS INTEGRATION CHECK ====="
+          test -f fs/susfs.c
+          test -f include/linux/susfs.h
+          test -f include/linux/susfs_def.h
+          grep -n 'susfs' fs/Makefile fs/Kconfig || true
+          echo "===== SUSFS PATCH RESULT ====="
+          echo "Patch uygulandı ve .rej kontrolü temiz."
+          rm -rf "$SUSFS_DIR"
+          echo "🎉 SukiSU-Nova + SUSFS entegrasyonu tamamlandı!"
       - name: 5. Standart Yamalar (hjpatches)
         run: |
           cd common
