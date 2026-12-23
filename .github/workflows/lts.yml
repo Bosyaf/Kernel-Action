@@ -50,24 +50,37 @@ jobs:
           # GKI Kernel kaynağını "common" klasörüne çeker
           git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
       
+      
       - name: 3. SukiSU-Nova Kurulumu
         shell: bash
         run: |
           set -euo pipefail
           cd common
 
-          echo "📦 SukiSU-Nova builtin dalı indiriliyor..."
-          git clone --filter=blob:none \
-            https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
-
-          git -C KernelSU checkout builtin
+          echo "📦 Bosyaf/Nova builtin dalı indiriliyor..."
+          git clone --depth=1 --single-branch --branch builtin \
+            https://github.com/Bosyaf/Nova.git KernelSU
 
           echo "===== SUKISU-NOVA SOURCE ====="
-          git -C KernelSU log -1 --format='%H %s'
+          echo "Repository: https://github.com/Bosyaf/Nova"
+          echo "Branch: $(git -C KernelSU branch --show-current)"
+          git -C KernelSU log -1 --format='Commit: %H%nSubject: %s'
           echo "Commit count: $(git -C KernelSU rev-list --count HEAD)"
+          echo "===== SUKISU-NOVA FILE CHECK ====="
 
           test -d KernelSU/kernel
           test -f KernelSU/kernel/Kconfig
+          test -f KernelSU/kernel/Makefile
+          test -e KernelSU/uapi
+          test -d KernelSU/kernel/include/uapi
+
+          echo "Kernel directory:"
+          ls -ld KernelSU/kernel
+          echo "UAPI symlink:"
+          ls -ld KernelSU/uapi
+          echo "UAPI target:"
+          readlink KernelSU/uapi
+          test -d KernelSU/uapi
 
           echo "📦 KernelSU bağlantısı oluşturuluyor..."
           rm -rf drivers/kernelsu
@@ -85,37 +98,49 @@ jobs:
           grep -E '^(menu)?config KSU' drivers/kernelsu/Kconfig || true
 
           echo "===== KSU INTEGRATION ====="
-          ls -l drivers/kernelsu
+          ls -ld drivers/kernelsu
+          readlink drivers/kernelsu
           grep -n 'kernelsu' drivers/Makefile drivers/Kconfig
 
           echo "✅ SukiSU-Nova kurulumu tamamlandı!"
-
       
       - name: 4. SUSFS Official Kurulumu
         shell: bash
         run: |
           set -euo pipefail
-
           SUSFS_DIR="$RUNNER_TEMP/susfs4ksu"
 
-          echo "📦 Resmî SUSFS gki-android14-6.1 dalı indiriliyor..."
-
-          git clone --depth=1 --branch gki-android14-6.1 \
-            https://gitlab.com/simonpunk/susfs4ksu.git \
+          echo "📦 Bosyaf/Novasu gki-android14-6.1 dalı indiriliyor..."
+          git clone --depth=1 --single-branch --branch gki-android14-6.1 \
+            https://github.com/Bosyaf/Novasu.git \
             "$SUSFS_DIR"
 
           echo "===== SUSFS SOURCE ====="
-          git -C "$SUSFS_DIR" log -1 --format='%H %s'
+          echo "Repository: https://github.com/Bosyaf/Novasu"
+          echo "Branch: $(git -C "$SUSFS_DIR" branch --show-current)"
+          git -C "$SUSFS_DIR" log -1 --format='Commit: %H%nSubject: %s'
+          echo "Commit count: $(git -C "$SUSFS_DIR" rev-list --count HEAD)"
 
-          grep -rn 'SUSFS_VERSION' \
-            "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" || true
+          echo "===== SUSFS FILE CHECK ====="
+          test -d "$SUSFS_DIR/kernel_patches/fs"
+          test -d "$SUSFS_DIR/kernel_patches/include/linux"
 
           SUSFS_PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android14-6.1.patch"
 
           if [ ! -f "$SUSFS_PATCH" ]; then
             echo "::error::Official SUSFS patch bulunamadı!"
+            find "$SUSFS_DIR" -maxdepth 3 -type f | sort
             exit 1
           fi
+
+          echo "SUSFS patch: $SUSFS_PATCH"
+          echo "SUSFS version information:"
+          grep -rn 'SUSFS_VERSION' \
+            "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" || true
+
+          echo "===== SUSFS FILES ====="
+          find "$SUSFS_DIR/kernel_patches/fs" -maxdepth 1 -type f -print
+          find "$SUSFS_DIR/kernel_patches/include/linux" -maxdepth 1 -type f -print
 
           cd common
 
@@ -134,11 +159,19 @@ jobs:
             exit 1
           fi
 
-          echo "✅ Resmî SUSFS patch başarıyla uygulandı!"
+          echo "===== SUSFS INTEGRATION CHECK ====="
+          test -f fs/susfs.c
+          test -f include/linux/susfs.h
+          test -f include/linux/susfs_def.h
+
+          grep -n 'susfs' fs/Makefile fs/Kconfig || true
+
+          echo "===== SUSFS PATCH RESULT ====="
+          echo "Patch uygulandı ve .rej kontrolü temiz."
 
           rm -rf "$SUSFS_DIR"
-
           echo "🎉 SukiSU-Nova + SUSFS entegrasyonu tamamlandı!"
+
 
       - name: 5. Standart Yamalar (hjpatches)
         run: |
