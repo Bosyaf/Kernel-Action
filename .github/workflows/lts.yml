@@ -48,7 +48,7 @@ jobs:
         run: |
           git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
           # GKI Kernel kaynağını "common" klasörüne çeker
-          git clone --depth=1 https://github.com/Bosyaf/msm_.git common
+          git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
            
       - name: 3. SukiSU-Nova Kurulumu
         shell: bash
@@ -147,7 +147,7 @@ jobs:
       - name: 5. Standart Yamalar (hjpatches)
         run: |
           cd common
-          PATCH_DIR="../testtt"
+          PATCH_DIR="../hjpatches"
           REPORT_FILE="../patch_fuzz_report.txt"
           echo "🚀 Standart yamalar sırasıyla basılıyor..."
           : > "$REPORT_FILE"
@@ -277,7 +277,7 @@ jobs:
           # -----------------------------------------------------
           # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
           # -------------------------------------------------------
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
+          ##./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_RCU_TRACE
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_250
@@ -421,4 +421,3 @@ jobs:
           files: "*.zip"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          
