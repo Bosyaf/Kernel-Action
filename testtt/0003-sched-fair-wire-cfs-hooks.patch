@@ -104,15 +104,6 @@ index b2f9c778b07c..44773b9b071a 100644
 +	scx_task_picked_fallback(p);
  
  done: __maybe_unused;
- #ifdef CONFIG_SMP
-@@ -8034,6 +8050,7 @@ done: __maybe_unused;
- 	 * rq is about to be idle, check if we need to update the
- 	 * lost_idle_time of clock_pelt
- 	 */
-+	scx_notify_pick_idle(cpu_of(rq));
- 	update_idle_rq_clock_pelt(rq);
- 
- 	return NULL;
 @@ -8056,6 +8073,7 @@ static void put_prev_task_fair(struct rq *rq, struct task_struct *prev)
  		cfs_rq = cfs_rq_of(se);
  		put_prev_entity(cfs_rq, se);
