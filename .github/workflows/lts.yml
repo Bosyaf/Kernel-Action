@@ -147,7 +147,7 @@ jobs:
       - name: 5. Standart Yamalar (hjpatches)
         run: |
           cd common
-          PATCH_DIR="../hjpatches"
+          PATCH_DIR="../testtt"
           REPORT_FILE="../patch_fuzz_report.txt"
           echo "🚀 Standart yamalar sırasıyla basılıyor..."
           : > "$REPORT_FILE"
