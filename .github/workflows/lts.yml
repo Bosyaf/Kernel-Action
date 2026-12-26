@@ -465,11 +465,30 @@ jobs:
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
           echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
 
-      - name: 9. SCX Rust BPF Zamanlayıcılarını Derle (scx_fcp aarch64)
+      - name: 11. SCX Rust BPF Zamanlayıcılarını Derle (scx_fcp aarch64)
         run: |
           echo "🚀 SCX Rust BPF zamanlayıcıları derleniyor (aarch64)..."
           cd scx-tools
           source "$HOME/.cargo/env"
+          
+          echo "🔧 Clang 22 Uyumluluğu: Eski LLVM '-disable-ldsx' bayrakları temizleniyor..."
+          python3 -c "
+          import os, re
+          for root, dirs, files in os.walk('.'):
+              for f in files:
+                  if f.endswith(('.rs', '.sh', '.c', '.h', '.toml')):
+                      p = os.path.join(root, f)
+                      with open(p, 'r', encoding='utf-8', errors='ignore') as fp:
+                          content = fp.read()
+                      if 'disable-ldsx' in content:
+                          print(f'Temizleniyor: {p}')
+                          content = re.sub(r'\"-mllvm\",\s*\"-disable-ldsx\",?', '', content)
+                          content = re.sub(r'\"-mllvm\",\s*\"-disable-ldsx\"', '', content)
+                          content = re.sub(r'-mllvm\s+-disable-ldsx', '', content)
+                          content = re.sub(r'\"-disable-ldsx\",?', '', content)
+                          with open(p, 'w', encoding='utf-8') as fp:
+                              fp.write(content)
+          "
           
           # Clang ve LLVM araçlarını PATH'e sabitle
           export BPF_CLANG="clang"
