@@ -467,6 +467,7 @@ jobs:
 
       - name: 11. SCX Rust BPF Zamanlayıcılarını Derle (scx_fcp aarch64)
         run: |
+          export PATH="/usr/lib/llvm-18/bin:/usr/bin:$PATH"
           echo "🚀 SCX Rust BPF zamanlayıcıları derleniyor (aarch64)..."
           cd scx-tools
           source "$HOME/.cargo/env"
