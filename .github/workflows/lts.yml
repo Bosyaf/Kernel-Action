@@ -1,4 +1,4 @@
-name: Bosyaf (patch denemeleri + SCX 6.1)
+name: Bosyaf (patch denemeleri )
 
 permissions:
   contents: write
@@ -26,56 +26,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: 1. Paketler, ZyC Clang ve Rust Toolchain
+      - name: 1. Paketler ve ZyC Clang Çekimi
         run: |
-          # ARM64 Multiarch ve Port Kaynaklarını Yapılandır (ARM64 libelf/zlib için)
-          sudo dpkg --add-architecture arm64
-          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
-            sudo sed -i '/^Types: deb/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
-          fi
-          if [ -f /etc/apt/sources.list ]; then
-            sudo sed -i 's/^deb http/deb [arch=amd64] http/g' /etc/apt/sources.list
-          fi
-          sudo tee /etc/apt/sources.list.d/arm64.list << 'EOF'
-          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble main restricted universe multiverse
-          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-updates main restricted universe multiverse
-          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-security main restricted universe multiverse
-          EOF
-
           sudo apt update -qq
           sudo apt install -y --no-install-recommends \
             python3 git curl libelf-dev build-essential flex bison \
             libssl-dev libncurses-dev lz4 liblz4-tool zlib1g-dev libxml2-utils \
-            rsync unzip dwarves bc cpio wget xz-utils make \
-            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
-            pkg-config zstd libclang-dev clang llvm protobuf-compiler \
-            libzstd-dev zip \
-            libelf-dev:arm64 zlib1g-dev:arm64
-          
-          # Rust ve ARM64 Target Kurulumu (SCX Derlemesi İçin)
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-          source "$HOME/.cargo/env"
-          rustup target add aarch64-unknown-linux-gnu
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo "✅ Rust ve aarch64 target hazır: $(rustc --version)"
-
-          echo "🔥 ZyC Clang 22"
+            rsync unzip dwarves bc cpio wget xz-utils make gcc-aarch64-linux-gnu \
+            pkg-config zstd
+          echo "🔥 Kusursuz Denge: ZyC Clang 22 (ARMv9-a Uyumlu)"
           CLANG_URL="https://github.com/ZyCromerZ/Clang/releases/download/22.0.0git-20250928-release/Clang-22.0.0git-20250928.tar.gz"
           echo "ZyC Clang indiriliyor: $CLANG_URL"
           curl -fLSs "$CLANG_URL" -o clang.tar.gz || { echo "HATA: Clang URL'si patlak (404)!"; exit 1; }
+          echo "Arşiv Çıkarılıyor..."
           mkdir -p "$GITHUB_WORKSPACE/clang-zyc"
           tar -xzf clang.tar.gz -C "$GITHUB_WORKSPACE/clang-zyc"
           rm -f clang.tar.gz
           echo "$GITHUB_WORKSPACE/clang-zyc/bin" >> "$GITHUB_PATH"
           echo "✅ Clang İndirildi ve PATH'e eklendi!"
-
       - name: 2. Kaynakları Çek
         run: |
           git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
           # GKI Kernel kaynağını "common" klasörüne çeker
-          git clone --depth=1 https://github.com/Bosyaf/msm_aosp.git common
-          # SCX 6.1 Kaynağını çeker
-          git clone --depth=1 --single-branch --branch scx_fcp-6.1 https://github.com/Bosyaf/scx-6.1.git scx-tools
+          git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
            
       - name: 3. SukiSU-Nova Kurulumu
         shell: bash
@@ -85,6 +58,24 @@ jobs:
           echo "📦 Bosyaf/Nova builtin dalı indiriliyor..."
           git clone --depth=1 --single-branch --branch builtin \
             https://github.com/Bosyaf/Nova.git KernelSU
+          echo "===== SUKISU-NOVA SOURCE ====="
+          echo "Repository: https://github.com/Bosyaf/Nova"
+          echo "Branch: $(git -C KernelSU branch --show-current)"
+          git -C KernelSU log -1 --format='Commit: %H%nSubject: %s'
+          echo "Commit count: $(git -C KernelSU rev-list --count HEAD)"
+          echo "===== SUKISU-NOVA FILE CHECK ====="
+          test -d KernelSU/kernel
+          test -f KernelSU/kernel/Kconfig
+          test -f KernelSU/kernel/Makefile
+          test -e KernelSU/uapi
+          test -d KernelSU/kernel/include/uapi
+          echo "Kernel directory:"
+          ls -ld KernelSU/kernel
+          echo "UAPI symlink:"
+          ls -ld KernelSU/uapi
+          echo "UAPI target:"
+          readlink KernelSU/uapi
+          test -d KernelSU/uapi
           echo "📦 KernelSU bağlantısı oluşturuluyor..."
           rm -rf drivers/kernelsu
           ln -sf "$(realpath --relative-to=drivers KernelSU/kernel)" drivers/kernelsu
@@ -94,6 +85,12 @@ jobs:
           if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
             sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
           fi
+          echo "===== KSU KCONFIG ====="
+          grep -E '^(menu)?config KSU' drivers/kernelsu/Kconfig || true
+          echo "===== KSU INTEGRATION ====="
+          ls -ld drivers/kernelsu
+          readlink drivers/kernelsu
+          grep -n 'kernelsu' drivers/Makefile drivers/Kconfig
           echo "✅ SukiSU-Nova kurulumu tamamlandı!"
       
       - name: 4. SUSFS Official Kurulumu
@@ -105,71 +102,130 @@ jobs:
           git clone --depth=1 --single-branch --branch gki-android14-6.1 \
             https://github.com/Bosyaf/Novasu.git \
             "$SUSFS_DIR"
+          echo "===== SUSFS SOURCE ====="
+          echo "Repository: https://github.com/Bosyaf/Novasu"
+          echo "Branch: $(git -C "$SUSFS_DIR" branch --show-current)"
+          git -C "$SUSFS_DIR" log -1 --format='Commit: %H%nSubject: %s'
+          echo "Commit count: $(git -C "$SUSFS_DIR" rev-list --count HEAD)"
+          echo "===== SUSFS FILE CHECK ====="
+          test -d "$SUSFS_DIR/kernel_patches/fs"
+          test -d "$SUSFS_DIR/kernel_patches/include/linux"
           SUSFS_PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android14-6.1.patch"
           if [ ! -f "$SUSFS_PATCH" ]; then
             echo "::error::Official SUSFS patch bulunamadı!"
+            find "$SUSFS_DIR" -maxdepth 3 -type f | sort
             exit 1
           fi
+          echo "SUSFS patch: $SUSFS_PATCH"
+          echo "SUSFS version information:"
+          grep -rn 'SUSFS_VERSION' \
+            "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" || true
+          echo "===== SUSFS FILES ====="
+          find "$SUSFS_DIR/kernel_patches/fs" -maxdepth 1 -type f -print
+          find "$SUSFS_DIR/kernel_patches/include/linux" -maxdepth 1 -type f -print
           cd common
-          echo "📦 SUSFS fs ve include dosyaları kopyalanıyor..."
+          echo "📦 SUSFS fs dosyaları kopyalanıyor..."
           cp -v "$SUSFS_DIR"/kernel_patches/fs/* fs/
+          echo "📦 SUSFS include/linux dosyaları kopyalanıyor..."
           cp -v "$SUSFS_DIR"/kernel_patches/include/linux/* include/linux/
           echo "📦 Ana SUSFS patch uygulanıyor..."
           patch -p1 --no-backup-if-mismatch < "$SUSFS_PATCH"
+          if find . -name '*.rej' -not -path './KernelSU/*' | grep -q .; then
+            echo "::error::SUSFS patch başarısız, .rej dosyaları bulundu!"
+            find . -name '*.rej' -not -path './KernelSU/*' -print -exec cat {} \;
+            exit 1
+          fi
+          echo "===== SUSFS INTEGRATION CHECK ====="
+          test -f fs/susfs.c
+          test -f include/linux/susfs.h
+          test -f include/linux/susfs_def.h
+          grep -n 'susfs' fs/Makefile fs/Kconfig || true
+          echo "===== SUSFS PATCH RESULT ====="
+          echo "Patch uygulandı ve .rej kontrolü temiz."
           rm -rf "$SUSFS_DIR"
           echo "🎉 SukiSU-Nova + SUSFS entegrasyonu tamamlandı!"
-
-      - name: 5. SCX (sched_ext) Kernel Yamaları ve Makefile Düzeltmesi
-        run: |
-          cd common
-          echo "🚀 SCX 6.1 kernel yamaları basılıyor..."
-          for patch_file in $(ls ../scx-tools/kernel/*.patch 2>/dev/null | sort); do
-            echo "--------------------------------------------------"
-            echo "📦 Uygulanıyor: $(basename "$patch_file")"
-            patch -p1 --no-backup-if-mismatch < "$patch_file" || { echo "❌ SCX Yaması Başarısız: $patch_file"; exit 1; }
-          done
-
-          echo "🔧 Makefile düzeltiliyor (ext.o derlemeye zorlanıyor)..."
-          sed -i '/ext\.o/d' kernel/sched/Makefile
-          echo 'obj-y += ext.o' >> kernel/sched/Makefile
-          echo "✅ SCX 6.1 kernel yamaları ve Makefile hazır!"
-
-      - name: 6. Standart Yamalar (hjpatches)
+      - name: 5. Standart Yamalar (hjpatches)
         run: |
           cd common
           PATCH_DIR="../hjpatches"
-          if [ -d "$PATCH_DIR" ] && [ "$(ls -A "$PATCH_DIR"/*.patch 2>/dev/null)" ]; then
-            echo "🚀 Standart yamalar sırasıyla basılıyor..."
-            for patch_file in $(ls "$PATCH_DIR"/*.patch 2>/dev/null | sort); do
-              echo "📦 İşleniyor: $(basename "$patch_file")"
-              patch -p1 --fuzz=3 < "$patch_file" || echo "⚠️ Yama atlandı: $patch_file"
+          REPORT_FILE="../patch_fuzz_report.txt"
+          echo "🚀 Standart yamalar sırasıyla basılıyor..."
+          : > "$REPORT_FILE"
+          for patch_file in $(ls "$PATCH_DIR"/*.patch | sort); do
+            filename=$(basename "$patch_file")
+            echo "--------------------------------------------------"
+            echo "📦 İşleniyor: $filename"
+            applied_fuzz=""
+            for fuzz in 0 1 2 3; do
+              echo "🔎 Fuzz seviyesi $fuzz deniyor..."
+              if patch -p1 --fuzz="$fuzz" --dry-run < "$patch_file" > patch_log.txt 2>&1; then
+                echo "✅ Fuzz=$fuzz denemesi başarılı, yama uygulanıyor..."
+                patch -p1 --fuzz="$fuzz" < "$patch_file" > patch_log.txt 2>&1
+                PATCH_STATUS=$?
+                if [ $PATCH_STATUS -eq 0 ]; then
+                  applied_fuzz="$fuzz"
+                  break
+                fi
+              fi
             done
-          else
-            echo "ℹ️ hjpatches klasörü boş veya yok, atlanıyor."
-          fi
-
-      - name: 7. Cerrahi Scriptler (hjshpy)
+            head -n 20 patch_log.txt
+            if [ -n "$applied_fuzz" ]; then
+              echo "✅ $filename başarıyla uygulandı. (fuzz=$applied_fuzz)"
+              echo "$filename -> fuzz=$applied_fuzz" >> "$REPORT_FILE"
+            else
+              echo "❌ $filename UYGULANAMADI!"
+              echo "   Fuzz seviyeleri 0, 1, 2 ve 3'ün tamamı denendi."
+              echo "$filename -> UYGULANAMADI (fuzz 0-1-2-3 denendi)" >> "$REPORT_FILE"
+              exit 1
+            fi
+            rm -f patch_log.txt
+          done
+          echo "--------------------------------------------------"
+          echo "📝 Fuzz raporu: $REPORT_FILE"
+      - name: 6. Cerrahi Scriptler (hjshpy)
         run: |
           cd common
           KERNEL_SRC_ABS=$(pwd)
           SCRIPT_ROOT="../hjshpy"
-          if [ -d "$SCRIPT_ROOT" ]; then
-            echo "🚀 Cerrahi scriptler başlatılıyor..."
-            for sub_dir in $(ls -d "$SCRIPT_ROOT"/*/ 2>/dev/null | sort); do
+          echo "🚀 Cerrahi scriptler başlatılıyor..."
+          
+          for sub_dir in $(ls -d "$SCRIPT_ROOT"/*/ 2>/dev/null | sort); do
+            if [ -d "$sub_dir" ]; then
+              dir_name=$(basename "$sub_dir")
+              echo "--------------------------------------------------"
+              echo "💉 Klasör Grubu: $dir_name"
+              
               sh_file=$(find "$sub_dir" -maxdepth 1 -name "*.sh" | head -n 1)
+              
               if [ -n "$sh_file" ]; then
-                chmod +x "$sh_file"
+                script_name=$(basename "$sh_file")
+                echo "⚙️ Çalıştırılıyor: $script_name"
+                
+                cd "$sub_dir"
+                chmod +x "$script_name"
                 export KERNEL_SRC="$KERNEL_SRC_ABS"
-                "$sh_file" || echo "⚠️ Script uyarı verdi ama devam ediliyor."
+                
+                ./"$script_name" 2>&1 | tee script_run.log | head -n 20
+                
+                if [ ${PIPESTATUS[0]} -eq 0 ]; then
+                  echo "✅ $script_name başarıyla bitti."
+                else
+                  echo "⚠️ $script_name HATA VERDİ! Ama atlanıyor, sıradaki script çalıştırılacak."
+                fi
+                
+                cd "$KERNEL_SRC_ABS"
+              else
+                echo "⚠️ $dir_name içinde .sh dosyası bulunamadı, atlanıyor."
               fi
-            done
-          fi
+            fi
+          done
           echo "✅ Cerrahi script döngüsü tamamlandı."
-
-      - name: 8. Full Kernel Config & Derleme Hazırlığı
+      - name: 7. Full Kernel Config & Derleme Hazırlığı
         run: |
           cd common
           export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
+          echo "🔍 Aktif Derleyici Kontrolü:"
+          clang --version
           
           sed -i 's/^PHONY += all/  /g' Makefile || true
           touch .scmversion
@@ -181,46 +237,102 @@ jobs:
           mkdir -p out
           [ -x ./scripts/config ] || chmod +x ./scripts/config || true
           
-          # RESMİ ANDROID 14 GKI DEFCONFIG KULLANILIYOR
-          echo "⚙️ gki_defconfig üretiliyor..."
+          # ThinLTO'nun olddefconfig tarafından sıfırlanmasını engeller
+          find . -name "Kconfig*" -exec sed -i 's/default LTO_NONE/default LTO_CLANG_THIN/g' {} + || true
+          
+          # Ağ Ayarları Mühürlemesi (TCP BBR3 & FQ)
+          # -----------------------------------------------------
+          DEFCONFIG="arch/arm64/configs/gki_defconfig"
+          sed -i '/CONFIG_DEFAULT_TCP_CONG/d' $DEFCONFIG
+          sed -i '/CONFIG_DEFAULT_NET_SCH/d' $DEFCONFIG
+          sed -i '/CONFIG_NET_SCH_DEFAULT/d' $DEFCONFIG
+          sed -i '/CONFIG_DEFAULT_FQ/d' $DEFCONFIG
+          sed -i '/CONFIG_DEFAULT_PFIFO_FAST/d' $DEFCONFIG
+          sed -i '/CONFIG_DEFAULT_CUBIC/d' $DEFCONFIG
+          sed -i '/CONFIG_DEFAULT_RENO/d' $DEFCONFIG
+          sed -i '/CONFIG_DEFAULT_BBR/d' $DEFCONFIG
+          
+          cat << 'EOF' | sed 's/^[[:space:]]*//' >> $DEFCONFIG
+          CONFIG_TCP_CONG_ADVANCED=y
+          CONFIG_TCP_CONG_BBR3=y
+          CONFIG_DEFAULT_BBR3=y
+          CONFIG_DEFAULT_TCP_CONG="bbr3"
+          CONFIG_NET_SCH_FQ=y
+          CONFIG_NET_SCH_CAKE=y
+          CONFIG_NET_SCH_DEFAULT=y
+          CONFIG_DEFAULT_FQ=y
+          CONFIG_DEFAULT_NET_SCH="fq"
+          EOF
+          # ============================================================
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
             READELF="llvm-readelf" STRIP="llvm-strip" \
-            gki_defconfig
-
+            houji_defconfig
           CONFIG_FILE="out/.config"
-      
+          ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0"
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
+          
+          # -----------------------------------------------------
+          # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
+          # -------------------------------------------------------
+          ##./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_RCU_TRACE
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_250
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_HZ_300
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_500
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_1000
+          ./scripts/config --file $CONFIG_FILE --set-val CONFIG_HZ 300
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_NO_HZ_IDLE
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_NO_HZ_FULL
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_THERMAL_GOV_STEP_WISE
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_THERMAL_GOV_POWER_ALLOCATOR
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_THERMAL_DEFAULT_GOV_STEP_WISE
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_THERMAL_DEFAULT_GOV_POWER_ALLOCATOR
+          
+          # -----------------------------------------------------
+          # 3. PERFORMANS: PREEMPTION & THIN LTO 
+          # -----------------------------------------------------     
           # ============================================================
-          # SCX (sched_ext), eBPF & BTF ALTYAPISI
+           # CLANG THIN LTO ENTEGRASYONU
           # ============================================================
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLASS_EXT
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_DEBUG
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_BPF
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_BPF_SYSCALL
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_BPF_JIT
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_BPF_JIT_ALWAYS_ON
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_BPF_EVENTS
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_KALLSYMS
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_KALLSYMS_ALL
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_NONE
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_DEBUG_INFO
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_DEBUG_INFO_BTF
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PAHOLE_HAS_SPLIT_BTF
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PAHOLE_HAS_BTF_TAG
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PAHOLE_HAS_LANG_EXCLUDE
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_FUNCTION_TRACER
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_FTRACE
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_DYNAMIC_FTRACE
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_DYNAMIC_FTRACE_WITH_REGS
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_KPROBES
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_KPROBE_EVENTS
-
-          # ============================================================
-          # KERNELSU & SUSFS MODÜLLERİ
-          # ============================================================
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG_THIN
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_HAS_LTO_CLANG
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG
+          # Alternatifleri (None ve Full) ZORLA Kapatıyoruz:
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_NONE
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG_FULL
+          # ThinLTO'yu ZORLA Açıyoruz:
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG_THIN
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_NONE
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_VOLUNTARY
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT_COUNT
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPTION
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT_BUILD
+          
+          # -----------------------------------------------------
+          # 4. GİZLİLİK, AĞ & DEBUG KAPATMA
+          # -----------------------------------------------------          
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_WIREGUARD
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_OVERLAY_FS
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP_NF_TARGET_TTL
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP6_NF_TARGET_HL
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP6_NF_MATCH_HL      
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_TMPFS_POSIX_ACL
+          ./scripts/config --file $CONFIG_FILE --enable CONFIG_TMPFS_XATTR
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_REDUCED
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_COMPRESSED
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_SPLIT
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_DWARF4
+          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_DWARF5
+          # -----------------------------------------------------
+          # 5. KERNELSU & SUSFS MODÜLLERİ
+          # -----------------------------------------------------
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU_SUSFS
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT
@@ -237,18 +349,12 @@ jobs:
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU_SUSFS_OPEN_REDIRECT
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU_SUSFS_SUS_MAP
-
-          # ============================================================
-          # XIAOMI WALT MODÜLÜNÜN KORUNMASI (KRİTİK)
-          # ============================================================
-          ##./scripts/config --file $CONFIG_FILE --module CONFIG_SCHED_WALT
-
+          
           # Localversion
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_LOCALVERSION "-Nimrodel"
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_LOCALVERSION_AUTO
           sed -i 's/check_defconfig//' build.config.gki || true
-
-          echo "🔄 olddefconfig çalıştırılıyor..."
+          
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
@@ -256,17 +362,13 @@ jobs:
             READELF="llvm-readelf" STRIP="llvm-strip" \
             olddefconfig
 
-          echo "📋 SCX ve Kritik Ayarların Son Durumu:"
-          grep -E "CONFIG_SCHED_CLASS_EXT|CONFIG_DEBUG_INFO_BTF|CONFIG_BPF_SYSCALL|CONFIG_SCHED_DEBUG|CONFIG_KSU|CONFIG_SCHED_WALT" $CONFIG_FILE
-
-      - name: 9. Kernel UAPI Headers Install
+      - name: Kernel UAPI Headers Install
         run: |
           cd common
           make O=out ARCH=arm64 headers_install
           test -f out/usr/include/linux/unistd.h
           echo "✅ Kernel UAPI headers hazır."
-
-      - name: 10. Kernel Derleme (ZyC Clang)
+      - name: 8. Kernel Derleme (ZyC Clang)
         run: |
           cd common
           export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
@@ -276,75 +378,32 @@ jobs:
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
             READELF="llvm-readelf" STRIP="llvm-strip" \
+            KCFLAGS="-O2 \
+            -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3 \
+            -fno-stack-protector \
+            -fno-unwind-tables \
+            -fno-asynchronous-unwind-tables \
+            -fno-math-errno \
+            -fno-semantic-interposition \
+            -Wno-error \
+            -Wno-format \
+            -Wno-format-extra-args \
+            -Wno-constant-logical-operand \
+            -Wno-unused-variable \
+            -Wno-address-of-packed-member" \
+            KLDFLAGS="-Wl,-O2 \
+            -Wl,--gc-sections \
+            -Wl,--as-needed \
+            -Wl,--strip-debug \
+            -Wl,--icf=safe \
+            -Wl,--sort-common \
+            -Wl,-mllvm,-import-instr-limit=150 \
+            -Wl,--no-warnings" \
             Image || { echo "❌ Image derleme HATASI!"; exit 1; }
           IMAGE_TIME=$(($(date +%s) - BUILD_START))
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
           echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
-
-      - name: 11. SCX Rust BPF Zamanlayıcılarını Derle (scx_fcp aarch64)
-        run: |
-          export PATH="/usr/lib/llvm-18/bin:/usr/bin:$PATH"
-          echo "🔍 SCX için Aktif Clang Kontrolü:"
-          clang --version
-
-          echo "🚀 SCX Rust BPF zamanlayıcıları derleniyor (aarch64)..."
-          cd scx-tools
-          source "$HOME/.cargo/env"
-          
-          echo "🔧 Clang Uyumluluğu: '-disable-ldsx' satırları güvenle devre dışı bırakılıyor..."
-          python3 -c "
-          import os
-          for root, dirs, files in os.walk('.'):
-              for f in files:
-                  if f.endswith(('.rs', '.sh', '.c', '.h', '.toml')):
-                      p = os.path.join(root, f)
-                      with open(p, 'r', encoding='utf-8', errors='ignore') as fp:
-                          lines = fp.readlines()
-                      new_lines = []
-                      modified = False
-                      for line in lines:
-                          if 'disable-ldsx' in line:
-                              modified = True
-                              if f.endswith('.rs'):
-                                  new_lines.append('// ' + line)
-                              elif f.endswith(('.c', '.h')):
-                                  new_lines.append('/* ' + line.strip() + ' */\n')
-                              elif f.endswith('.sh'):
-                                  new_lines.append(line.replace('-mllvm', '').replace('-disable-ldsx', ''))
-                              else:
-                                  new_lines.append('# ' + line)
-                          else:
-                              new_lines.append(line)
-                      if modified:
-                          print(f'Düzeltildi: {p}')
-                          with open(p, 'w', encoding='utf-8') as fp:
-                              fp.writelines(new_lines)
-          "
-          
-          export BPF_CLANG="clang"
-          export PKG_CONFIG_ALLOW_CROSS=1
-          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
-          export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
-          export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
-          
-          TARGET=aarch64-unknown-linux-gnu \
-          CC=aarch64-linux-gnu-gcc \
-          BUILD_BASELINES=0 \
-          ./scripts/build-6.1-fcp.sh || {
-            echo "❌ Derleme başarısız! Log dosyası yazdırılıyor:"
-            cat build/6.1-fcp/logs/*.log 2>/dev/null || true
-            exit 1
-          }
-          
-          echo "📦 SCX BPF çıktıları kontrol ediliyor..."
-          ls -la build/6.1-fcp/bin/
-          
-          cd build/6.1-fcp/bin/
-          zip -r "$GITHUB_WORKSPACE/scx_fcp-tools-aarch64.zip" ./*
-          echo "✅ SCX Binary araçları paketlendi: scx_fcp-tools-aarch64.zip"
-
-      - name: 12. AnyKernel3 Paketleme
+      - name: 9. AnyKernel3 Paketleme
         run: |
           cd ./AnyKernel3
           sed -i 's/kernel.string=.*/kernel.string=CG+ Galadriel Kernel/' anykernel.sh
@@ -353,13 +412,12 @@ jobs:
           sed -i '/is_slot_device=auto/a device.name1=houji\ndevice.name2=shennong\ndevice.name3=aurora\ndevice.name4=xiaomi14' anykernel.sh
           cp ../common/out/arch/arm64/boot/Image .
           zip -r "../CG-Galadriel.zip" ./*
-          echo "📦 Kernel Paket boyutu: $(du -h ../CG-Galadriel.zip | cut -f1)"
-
-      - name: 13. Release Yükle
+          echo "📦 Paket boyutu: $(du -h ../CG-Galadriel.zip | cut -f1)"
+      - name: 10. Release Yükle
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.BOOTHASH }}
-          name: "CG+ Galadriel (ZyC Clang 22 + SCX 6.1)"
+          name: "CG+ Galadriel (ZyC Clang 22)"
           files: "*.zip"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
