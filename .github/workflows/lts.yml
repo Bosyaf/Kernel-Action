@@ -165,6 +165,10 @@ jobs:
             echo "📦 Uygulanıyor: $(basename "$patch_file")"
             patch -p1 --no-backup-if-mismatch < "$patch_file" || { echo "❌ SCX Yaması Başarısız: $patch_file"; exit 1; }
           done
+          # FUZZ 2 YÜZÜNDEN YANLIŞ YERE GİREN ext.o KURALINI DÜZELT:
+          sed -i '/ext\.o/d' kernel/sched/Makefile
+          echo 'obj-$(CONFIG_SCHED_CLASS_EXT) += ext.o' >> kernel/sched/Makefile
+
           echo "✅ SCX 6.1 kernel yamaları başarıyla uygulandı!"
 
       - name: 6. Standart Yamalar (hjpatches)
