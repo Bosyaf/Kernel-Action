@@ -156,20 +156,46 @@ jobs:
           rm -rf "$SUSFS_DIR"
           echo "🎉 SukiSU-Nova + SUSFS entegrasyonu tamamlandı!"
 
-      - name: 5. SCX (sched_ext) Kernel Yamaları
+      - name: Enforce SCX 6.1 Configs and Fix Makefile
         run: |
-          cd common
-          echo "🚀 SCX 6.1 kernel yamaları basılıyor..."
-          for patch_file in $(ls ../scx-tools/kernel/*.patch 2>/dev/null | sort); do
-            echo "--------------------------------------------------"
-            echo "📦 Uygulanıyor: $(basename "$patch_file")"
-            patch -p1 --no-backup-if-mismatch < "$patch_file" || { echo "❌ SCX Yaması Başarısız: $patch_file"; exit 1; }
-          done
-          # FUZZ 2 YÜZÜNDEN YANLIŞ YERE GİREN ext.o KURALINI DÜZELT:
+          echo "=== 1. kernel/sched/Makefile İçine ext.o Zorla Ekleniyor ==="
+          # Yamadaki fuzzing hatasını ve şartlı blok dışına düşmeyi kesin olarak çözer
           sed -i '/ext\.o/d' kernel/sched/Makefile
-          echo 'obj-$(CONFIG_SCHED_CLASS_EXT) += ext.o' >> kernel/sched/Makefile
+          echo 'obj-y += ext.o' >> kernel/sched/Makefile
 
-          echo "✅ SCX 6.1 kernel yamaları başarıyla uygulandı!"
+          echo "=== 2. Zorunlu SCX ve BPF Configleri Güvenceye Alınıyor ==="
+          # SCX & BPF Core
+          ./scripts/config --file out/.config --enable CONFIG_BPF
+          ./scripts/config --file out/.config --enable CONFIG_BPF_SYSCALL
+          ./scripts/config --file out/.config --enable CONFIG_BPF_JIT
+          ./scripts/config --file out/.config --enable CONFIG_BPF_JIT_ALWAYS_ON
+          ./scripts/config --file out/.config --enable CONFIG_BPF_EVENTS
+          ./scripts/config --file out/.config --enable CONFIG_SCHED_CLASS_EXT
+          ./scripts/config --file out/.config --enable CONFIG_SCHED_DEBUG
+
+          # BTF / Pahole (DEBUG_INFO_NONE'ı kapatmak BTF için şarttır)
+          ./scripts/config --file out/.config --disable CONFIG_DEBUG_INFO_NONE
+          ./scripts/config --file out/.config --enable CONFIG_DEBUG_INFO
+          ./scripts/config --file out/.config --enable CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT
+          ./scripts/config --file out/.config --enable CONFIG_DEBUG_INFO_BTF
+          ./scripts/config --file out/.config --enable CONFIG_PAHOLE_HAS_SPLIT_BTF
+          ./scripts/config --file out/.config --enable CONFIG_PAHOLE_HAS_BTF_TAG
+          ./scripts/config --file out/.config --enable CONFIG_PAHOLE_HAS_LANG_EXCLUDE
+
+          # Ftrace / Kprobes (BPF Trampoline ve LAVD için)
+          ./scripts/config --file out/.config --enable CONFIG_KALLSYMS_ALL
+          ./scripts/config --file out/.config --enable CONFIG_FUNCTION_TRACER
+          ./scripts/config --file out/.config --enable CONFIG_FTRACE
+          ./scripts/config --file out/.config --enable CONFIG_DYNAMIC_FTRACE
+          ./scripts/config --file out/.config --enable CONFIG_DYNAMIC_FTRACE_WITH_REGS
+          ./scripts/config --file out/.config --enable CONFIG_KPROBES
+          ./scripts/config --file out/.config --enable CONFIG_KPROBE_EVENTS
+
+          echo "=== 3. olddefconfig ile Bağımlılıklar Yenileniyor ==="
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+
+          echo "=== 4. Kritik Configlerin Kontrolü ==="
+          grep -E "CONFIG_SCHED_CLASS_EXT|CONFIG_DEBUG_INFO_BTF|CONFIG_BPF_SYSCALL|CONFIG_SCHED_DEBUG" out/.config
 
       - name: 6. Standart Yamalar (hjpatches)
         run: |
@@ -298,7 +324,7 @@ jobs:
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
             READELF="llvm-readelf" STRIP="llvm-strip" \
-            houji_defconfig
+            scx_defconfig
           CONFIG_FILE="out/.config"
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0"
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
