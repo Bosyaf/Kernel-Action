@@ -28,6 +28,20 @@ jobs:
 
       - name: 1. Paketler, ZyC Clang ve Rust Toolchain
         run: |
+          # ARM64 Multiarch ve Port Kaynaklarını Yapılandır (404 almadan ARM64 libelf/zlib kurmak için)
+          sudo dpkg --add-architecture arm64
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            sudo sed -i '/^Types: deb/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          if [ -f /etc/apt/sources.list ]; then
+            sudo sed -i 's/^deb http/deb [arch=amd64] http/g' /etc/apt/sources.list
+          fi
+          sudo tee /etc/apt/sources.list.d/arm64.list << 'EOF'
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-updates main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-security main restricted universe multiverse
+          EOF
+
           sudo apt update -qq
           sudo apt install -y --no-install-recommends \
             python3 git curl libelf-dev build-essential flex bison \
@@ -35,7 +49,8 @@ jobs:
             rsync unzip dwarves bc cpio wget xz-utils make \
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
             pkg-config zstd libclang-dev clang llvm protobuf-compiler \
-            libzstd-dev zip
+            libzstd-dev zip \
+            libelf-dev:arm64 zlib1g-dev:arm64
           
           # Rust ve ARM64 Target Kurulumu (SCX Derlemesi İçin)
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
