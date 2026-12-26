@@ -379,7 +379,9 @@ jobs:
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
             READELF="llvm-readelf" STRIP="llvm-strip" \
             KCFLAGS="-O2 \
-            -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3 \
+            -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3+rng \
+            -falign-functions=16 \
+            -fomit-frame-pointer \
             -fno-stack-protector \
             -fno-unwind-tables \
             -fno-asynchronous-unwind-tables \
