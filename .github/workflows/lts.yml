@@ -482,12 +482,16 @@ jobs:
 
       - name: 11. SCX Rust BPF Zamanlayıcılarını Derle (scx_fcp aarch64)
         run: |
+          # 1. BPF destekli Ubuntu resmi Clang derleyicisini öne al
           export PATH="/usr/lib/llvm-18/bin:/usr/bin:$PATH"
+          echo "🔍 SCX için Aktif Clang Kontrolü:"
+          clang --version
+
           echo "🚀 SCX Rust BPF zamanlayıcıları derleniyor (aarch64)..."
           cd scx-tools
           source "$HOME/.cargo/env"
           
-          echo "🔧 Clang 22 Uyumluluğu: '-disable-ldsx' satırları güvenle devre dışı bırakılıyor..."
+          echo "🔧 Clang Uyumluluğu: '-disable-ldsx' satırları güvenle devre dışı bırakılıyor..."
           python3 -c "
           import os
           for root, dirs, files in os.walk('.'):
@@ -525,10 +529,10 @@ jobs:
           export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
           export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
           
-          # ARM64 Çapraz Derleme Betiğini Çalıştır
+          # ARM64 Çapraz Derleme Betiğini Çalıştır (Sadece FCP Schedulers)
           TARGET=aarch64-unknown-linux-gnu \
           CC=aarch64-linux-gnu-gcc \
-          BUILD_BASELINES=1 \
+          BUILD_BASELINES=0 \
           ./scripts/build-6.1-fcp.sh || {
             echo "❌ Derleme başarısız! Log dosyası yazdırılıyor:"
             cat build/6.1-fcp/logs/*.log 2>/dev/null || true
