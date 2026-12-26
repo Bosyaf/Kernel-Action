@@ -471,23 +471,34 @@ jobs:
           cd scx-tools
           source "$HOME/.cargo/env"
           
-          echo "🔧 Clang 22 Uyumluluğu: Eski LLVM '-disable-ldsx' bayrakları temizleniyor..."
+          echo "🔧 Clang 22 Uyumluluğu: '-disable-ldsx' satırları güvenle devre dışı bırakılıyor..."
           python3 -c "
-          import os, re
+          import os
           for root, dirs, files in os.walk('.'):
               for f in files:
                   if f.endswith(('.rs', '.sh', '.c', '.h', '.toml')):
                       p = os.path.join(root, f)
                       with open(p, 'r', encoding='utf-8', errors='ignore') as fp:
-                          content = fp.read()
-                      if 'disable-ldsx' in content:
-                          print(f'Temizleniyor: {p}')
-                          content = re.sub(r'\"-mllvm\",\s*\"-disable-ldsx\",?', '', content)
-                          content = re.sub(r'\"-mllvm\",\s*\"-disable-ldsx\"', '', content)
-                          content = re.sub(r'-mllvm\s+-disable-ldsx', '', content)
-                          content = re.sub(r'\"-disable-ldsx\",?', '', content)
+                          lines = fp.readlines()
+                      new_lines = []
+                      modified = False
+                      for line in lines:
+                          if 'disable-ldsx' in line:
+                              modified = True
+                              if f.endswith('.rs'):
+                                  new_lines.append('// ' + line)
+                              elif f.endswith(('.c', '.h')):
+                                  new_lines.append('/* ' + line.strip() + ' */\n')
+                              elif f.endswith('.sh'):
+                                  new_lines.append(line.replace('-mllvm', '').replace('-disable-ldsx', ''))
+                              else:
+                                  new_lines.append('# ' + line)
+                          else:
+                              new_lines.append(line)
+                      if modified:
+                          print(f'Düzeltildi: {p}')
                           with open(p, 'w', encoding='utf-8') as fp:
-                              fp.write(content)
+                              fp.writelines(new_lines)
           "
           
           # Clang ve LLVM araçlarını PATH'e sabitle
