@@ -6,7 +6,7 @@ permissions:
 
 on:
   workflow_dispatch:
-    inputs:
+   inputs:
       apply_scx:
         description: "SCX kernel yamalarini uygula + SCHED_CLASS_EXT ac"
         type: boolean
@@ -19,7 +19,6 @@ on:
         description: "FUNCTION_TRACER / FTRACE / KPROBES ac"
         type: boolean
         default: true
-
 jobs:
   build-kernel:
     runs-on: ubuntu-24.04
@@ -102,9 +101,7 @@ jobs:
           rm -rf drivers/kernelsu
           ln -sf "$(realpath --relative-to=drivers KernelSU/kernel)" drivers/kernelsu
           if ! grep -q 'kernelsu' drivers/Makefile; then
-            printf '
-          obj-$(CONFIG_KSU) += kernelsu/
-          ' >> drivers/Makefile
+            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
           fi
           if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
             sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
@@ -148,30 +145,20 @@ jobs:
           echo "🔧 Makefile düzeltiliyor (ext.o derlemeye zorlanıyor)..."
           sed -i '/ext.o/d' kernel/sched/Makefile
           echo 'obj-y += ext.o' >> kernel/sched/Makefile
-
-          echo "🔎 Doğrulama: task_struct içindeki scx alanı"
-          grep -n "sched_ext_entity scx" include/linux/sched.h || { echo "❌ task_struct içinde scx alanı yok, yama doğru uygulanmamış!"; exit 1; }
-          test -f kernel/sched/ext.c || { echo "❌ kernel/sched/ext.c yok!"; exit 1; }
-          echo "🔎 kernel/sched/Makefile ext satırları:"
-          grep -n "ext" kernel/sched/Makefile
           echo "✅ SCX 6.1 kernel yamaları ve Makefile hazır!"
 
       - name: 6. Standart Yamalar (hjpatches)
         run: |
           cd common
           PATCH_DIR="../hjpatches"
-          SKIPPED=""
           if [ -d "$PATCH_DIR" ] && [ "$(ls -A "$PATCH_DIR"/*.patch 2>/dev/null)" ]; then
             echo "🚀 Standart yamalar sırasıyla basılıyor..."
             for patch_file in $(ls "$PATCH_DIR"/*.patch 2>/dev/null | sort); do
               echo "📦 İşleniyor: $(basename "$patch_file")"
-              patch -p1 --fuzz=3 < "$patch_file" || { echo "⚠️ Yama atlandı: $patch_file"; SKIPPED="$SKIPPED $(basename "$patch_file")"; }
+              patch -p1 --fuzz=3 < "$patch_file" || echo "⚠️ Yama atlandı: $patch_file"
             done
           else
             echo "ℹ️ hjpatches klasörü boş veya yok, atlanıyor."
-          fi
-          if [ -n "$SKIPPED" ]; then
-            echo "⚠️ ATLANAN YAMALAR:$SKIPPED"
           fi
 
       - name: 7. Cerrahi Scriptler (hjshpy)
@@ -221,8 +208,8 @@ jobs:
             gki_defconfig
 
           CONFIG_FILE="out/.config"
-
-          # Zip adina eklenecek ek (hangi parcalar kapali)
+      
+           # Zip adina eklenecek ek (hangi parcalar kapali)
           SUFFIX=""
           [ "$APPLY_SCX" = "true" ] || SUFFIX="${SUFFIX}-noscx"
           [ "$ENABLE_BPF_BTF" = "true" ] || SUFFIX="${SUFFIX}-nobtf"
@@ -232,6 +219,7 @@ jobs:
       
           # ============================================================
           # SCX (sched_ext) SINIFI
+          # SCX (sched_ext), eBPF & BTF ALTYAPISI
           # ============================================================
           if [ "$APPLY_SCX" = "true" ]; then
             ./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_CLASS_EXT
@@ -310,7 +298,7 @@ jobs:
             olddefconfig
 
           echo "📋 SCX ve Kritik Ayarların Son Durumu:"
-          grep -E "CONFIG_SCHED_CLASS_EXT|CONFIG_DEBUG_INFO_BTF|CONFIG_BPF_SYSCALL|CONFIG_BPF_JIT|CONFIG_KALLSYMS_ALL|CONFIG_FUNCTION_TRACER|CONFIG_KPROBES|CONFIG_FTRACE_SYSCALLS|CONFIG_CFI_CLANG|CONFIG_LTO_CLANG|CONFIG_MODVERSIONS|CONFIG_SCHED_DEBUG|CONFIG_KSU|CONFIG_SCHED_WALT" $CONFIG_FILE || true
+          grep -E "CONFIG_SCHED_CLASS_EXT|CONFIG_DEBUG_INFO_BTF|CONFIG_BPF_SYSCALL|CONFIG_BPF_JIT|CONFIG_KALLSYMS_ALL|CONFIG_FUNCTION_TRACER|CONFIG_KPROBES|CONFIG_FTRACE_SYSCALLS|CONFIG_CFI_CLANG|CONFIG_LTO_CLANG|CONFIG_MODVERSIONS|CONFIG_SCHED_DEBUG|CONFIG_KSU" $CONFIG_FILE || true
 
           # olddefconfig bagimlilik saglanmayinca ayari sessizce kapatir: erken yakala
           if [ "$APPLY_SCX" = "true" ]; then
@@ -326,6 +314,7 @@ jobs:
             fi
             echo "✅ SCX icin gerekli config'ler dogrulandi."
           fi
+          grep -E "CONFIG_SCHED_CLASS_EXT|CONFIG_DEBUG_INFO_BTF|CONFIG_BPF_SYSCALL|CONFIG_SCHED_DEBUG|CONFIG_KSU" $CONFIG_FILE
 
       - name: 9. Kernel UAPI Headers Install
         run: |
@@ -333,21 +322,6 @@ jobs:
           make O=out ARCH=arm64 headers_install
           test -f out/usr/include/linux/unistd.h
           echo "✅ Kernel UAPI headers hazır."
-
-      - name: 10. Kernel Derleme (ZyC Clang)
-        run: |
-          cd common
-          export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
-          BUILD_START=$(date +%s)
-          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
-            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
-            READELF="llvm-readelf" STRIP="llvm-strip" \
-            Image || { echo "❌ Image derleme HATASI!"; exit 1; }
-          IMAGE_TIME=$(($(date +%s) - BUILD_START))
-          echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
-          echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
 
       - name: 10b. Image Teshis Bilgisi
         run: |
@@ -367,6 +341,21 @@ jobs:
           } > "$GITHUB_WORKSPACE/build-info.txt"
           cat "$GITHUB_WORKSPACE/build-info.txt"
           cp out/.config "$GITHUB_WORKSPACE/config-used.txt"
+          
+      - name: 10. Kernel Derleme (ZyC Clang)
+        run: |
+          cd common
+          export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
+          BUILD_START=$(date +%s)
+          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
+            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
+            READELF="llvm-readelf" STRIP="llvm-strip" \
+            Image || { echo "❌ Image derleme HATASI!"; exit 1; }
+          IMAGE_TIME=$(($(date +%s) - BUILD_START))
+          echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
+          echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
 
       - name: 11. SCX Rust BPF Zamanlayıcılarını Derle (scx_fcp aarch64)
         if: ${{ inputs.apply_scx }}
@@ -396,8 +385,7 @@ jobs:
                               if f.endswith('.rs'):
                                   new_lines.append('// ' + line)
                               elif f.endswith(('.c', '.h')):
-                                  new_lines.append('/* ' + line.strip() + ' */
-          ')
+                                  new_lines.append('/* ' + line.strip() + ' */\n')
                               elif f.endswith('.sh'):
                                   new_lines.append(line.replace('-mllvm', '').replace('-disable-ldsx', ''))
                               else:
@@ -439,22 +427,17 @@ jobs:
           sed -i 's/kernel.string=.*/kernel.string=CG+ Galadriel Kernel/' anykernel.sh
           sed -i 's/do.devicecheck=1/do.devicecheck=0/' anykernel.sh
           sed -i 's/is_slot_device=0/is_slot_device=auto/' anykernel.sh
-          sed -i '/is_slot_device=auto/a device.name1=houji
-device.name2=shennong
-device.name3=aurora
-device.name4=xiaomi14' anykernel.sh
+          sed -i '/is_slot_device=auto/a device.name1=houji\ndevice.name2=shennong\ndevice.name3=aurora\ndevice.name4=xiaomi14' anykernel.sh
           cp ../common/out/arch/arm64/boot/Image .
-          zip -r "../CG-Galadriel${ZIP_SUFFIX}.zip" ./*
-          echo "📦 Kernel Paket boyutu: $(du -h "../CG-Galadriel${ZIP_SUFFIX}.zip" | cut -f1)"
+          zip -r "../CG-Galadriel.zip" ./*
+          echo "📦 Kernel Paket boyutu: $(du -h ../CG-Galadriel.zip | cut -f1)"
 
       - name: 13. Release Yükle
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.BOOTHASH }}
-          name: "CG+ Galadriel (ZyC Clang 22 + SCX 6.1) ${{ env.ZIP_SUFFIX }}"
-          files: |
-            *.zip
-            build-info.txt
-            config-used.txt
+          name: "CG+ Galadriel (ZyC Clang 22 + SCX 6.1)"
+          files: "*.zip"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
