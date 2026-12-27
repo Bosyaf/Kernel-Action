@@ -143,7 +143,7 @@ jobs:
           done
 
           echo "🔧 Makefile düzeltiliyor (ext.o derlemeye zorlanıyor)..."
-          sed -i '/ext.o/d' kernel/sched/Makefile
+          sed -i '/ext\.o/d' kernel/sched/Makefile
           echo 'obj-y += ext.o' >> kernel/sched/Makefile
           echo "✅ SCX 6.1 kernel yamaları ve Makefile hazır!"
 
@@ -436,8 +436,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.BOOTHASH }}
-          name: "CG+ Galadriel (ZyC Clang 22 + SCX 6.1)"
-          files: "*.zip"
+          name: "CG+ Galadriel (ZyC Clang 22 + SCX 6.1) ${{ env.ZIP_SUFFIX }}"
+          files: |
+            *.zip
+            build-info.txt
+            config-used.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           
