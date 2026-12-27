@@ -322,6 +322,21 @@ jobs:
           make O=out ARCH=arm64 headers_install
           test -f out/usr/include/linux/unistd.h
           echo "✅ Kernel UAPI headers hazır."
+          
+      - name: 10. Kernel Derleme (ZyC Clang)
+        run: |
+          cd common
+          export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
+          BUILD_START=$(date +%s)
+          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
+            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
+            READELF="llvm-readelf" STRIP="llvm-strip" \
+            Image || { echo "❌ Image derleme HATASI!"; exit 1; }
+          IMAGE_TIME=$(($(date +%s) - BUILD_START))
+          echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
+          echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
 
       - name: 10b. Image Teshis Bilgisi
         run: |
@@ -341,21 +356,6 @@ jobs:
           } > "$GITHUB_WORKSPACE/build-info.txt"
           cat "$GITHUB_WORKSPACE/build-info.txt"
           cp out/.config "$GITHUB_WORKSPACE/config-used.txt"
-          
-      - name: 10. Kernel Derleme (ZyC Clang)
-        run: |
-          cd common
-          export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
-          BUILD_START=$(date +%s)
-          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
-            AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
-            READELF="llvm-readelf" STRIP="llvm-strip" \
-            Image || { echo "❌ Image derleme HATASI!"; exit 1; }
-          IMAGE_TIME=$(($(date +%s) - BUILD_START))
-          echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
-          echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> $GITHUB_ENV
 
       - name: 11. SCX Rust BPF Zamanlayıcılarını Derle (scx_fcp aarch64)
         if: ${{ inputs.apply_scx }}
