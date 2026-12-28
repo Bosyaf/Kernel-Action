@@ -48,7 +48,7 @@ jobs:
         run: |
           git clone https://github.com/Bosyaf/AnyKernel3.git --depth 1 AnyKernel3
           # GKI Kernel kaynağını "common" klasörüne çeker
-          git clone --depth=1 https://github.com/Bosyaf/lineage_6.1.193.git common
+          git clone --depth=1 -b sched_ext https://github.com/Bosyaf/sched_ext.git common
            
       - name: 3. SukiSU-Nova Kurulumu
         shell: bash
@@ -144,82 +144,7 @@ jobs:
           echo "Patch uygulandı ve .rej kontrolü temiz."
           rm -rf "$SUSFS_DIR"
           echo "🎉 SukiSU-Nova + SUSFS entegrasyonu tamamlandı!"
-      - name: 5. Standart Yamalar (hjpatches)
-        run: |
-          cd common
-          PATCH_DIR="../hjpatches"
-          REPORT_FILE="../patch_fuzz_report.txt"
-          echo "🚀 Standart yamalar sırasıyla basılıyor..."
-          : > "$REPORT_FILE"
-          for patch_file in $(ls "$PATCH_DIR"/*.patch | sort); do
-            filename=$(basename "$patch_file")
-            echo "--------------------------------------------------"
-            echo "📦 İşleniyor: $filename"
-            applied_fuzz=""
-            for fuzz in 0 1 2 3; do
-              echo "🔎 Fuzz seviyesi $fuzz deniyor..."
-              if patch -p1 --fuzz="$fuzz" --dry-run < "$patch_file" > patch_log.txt 2>&1; then
-                echo "✅ Fuzz=$fuzz denemesi başarılı, yama uygulanıyor..."
-                patch -p1 --fuzz="$fuzz" < "$patch_file" > patch_log.txt 2>&1
-                PATCH_STATUS=$?
-                if [ $PATCH_STATUS -eq 0 ]; then
-                  applied_fuzz="$fuzz"
-                  break
-                fi
-              fi
-            done
-            head -n 20 patch_log.txt
-            if [ -n "$applied_fuzz" ]; then
-              echo "✅ $filename başarıyla uygulandı. (fuzz=$applied_fuzz)"
-              echo "$filename -> fuzz=$applied_fuzz" >> "$REPORT_FILE"
-            else
-              echo "❌ $filename UYGULANAMADI!"
-              echo "   Fuzz seviyeleri 0, 1, 2 ve 3'ün tamamı denendi."
-              echo "$filename -> UYGULANAMADI (fuzz 0-1-2-3 denendi)" >> "$REPORT_FILE"
-              exit 1
-            fi
-            rm -f patch_log.txt
-          done
-          echo "--------------------------------------------------"
-          echo "📝 Fuzz raporu: $REPORT_FILE"
-      - name: 6. Cerrahi Scriptler (hjshpy)
-        run: |
-          cd common
-          KERNEL_SRC_ABS=$(pwd)
-          SCRIPT_ROOT="../hjshpy"
-          echo "🚀 Cerrahi scriptler başlatılıyor..."
-          
-          for sub_dir in $(ls -d "$SCRIPT_ROOT"/*/ 2>/dev/null | sort); do
-            if [ -d "$sub_dir" ]; then
-              dir_name=$(basename "$sub_dir")
-              echo "--------------------------------------------------"
-              echo "💉 Klasör Grubu: $dir_name"
-              
-              sh_file=$(find "$sub_dir" -maxdepth 1 -name "*.sh" | head -n 1)
-              
-              if [ -n "$sh_file" ]; then
-                script_name=$(basename "$sh_file")
-                echo "⚙️ Çalıştırılıyor: $script_name"
-                
-                cd "$sub_dir"
-                chmod +x "$script_name"
-                export KERNEL_SRC="$KERNEL_SRC_ABS"
-                
-                ./"$script_name" 2>&1 | tee script_run.log | head -n 20
-                
-                if [ ${PIPESTATUS[0]} -eq 0 ]; then
-                  echo "✅ $script_name başarıyla bitti."
-                else
-                  echo "⚠️ $script_name HATA VERDİ! Ama atlanıyor, sıradaki script çalıştırılacak."
-                fi
-                
-                cd "$KERNEL_SRC_ABS"
-              else
-                echo "⚠️ $dir_name içinde .sh dosyası bulunamadı, atlanıyor."
-              fi
-            fi
-          done
-          echo "✅ Cerrahi script döngüsü tamamlandı."
+      
       - name: 7. Full Kernel Config & Derleme Hazırlığı
         run: |
           cd common
@@ -240,96 +165,18 @@ jobs:
           # ThinLTO'nun olddefconfig tarafından sıfırlanmasını engeller
           find . -name "Kconfig*" -exec sed -i 's/default LTO_NONE/default LTO_CLANG_THIN/g' {} + || true
           
-          # Ağ Ayarları Mühürlemesi (TCP BBR3 & FQ)
-          # -----------------------------------------------------
-          DEFCONFIG="arch/arm64/configs/gki_defconfig"
-          sed -i '/CONFIG_DEFAULT_TCP_CONG/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_NET_SCH/d' $DEFCONFIG
-          sed -i '/CONFIG_NET_SCH_DEFAULT/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_FQ/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_PFIFO_FAST/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_CUBIC/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_RENO/d' $DEFCONFIG
-          sed -i '/CONFIG_DEFAULT_BBR/d' $DEFCONFIG
-          
-          cat << 'EOF' | sed 's/^[[:space:]]*//' >> $DEFCONFIG
-          CONFIG_TCP_CONG_ADVANCED=y
-          CONFIG_TCP_CONG_BBR3=y
-          CONFIG_DEFAULT_BBR3=y
-          CONFIG_DEFAULT_TCP_CONG="bbr3"
-          CONFIG_NET_SCH_FQ=y
-          CONFIG_NET_SCH_CAKE=y
-          CONFIG_NET_SCH_DEFAULT=y
-          CONFIG_DEFAULT_FQ=y
-          CONFIG_DEFAULT_NET_SCH="fq"
-          EOF
-          # ============================================================
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" HOSTLD="ld.lld" \
             AR="llvm-ar" NM="llvm-nm" OBJCOPY="llvm-objcopy" OBJDUMP="llvm-objdump" \
             READELF="llvm-readelf" STRIP="llvm-strip" \
-            houji_defconfig
+            gki_defconfig
           CONFIG_FILE="out/.config"
           ./scripts/config --file $CONFIG_FILE --set-str CONFIG_CMDLINE "console=ttynull stack_depot_disable=on kvm-arm.mode=protected bootconfig noirqdebug nosoftlockup nmi_watchdog=0 quiet kasan.page_alloc.sample=0 kasan.stacktrace=off kasan=off slub_debug=- page_owner=off debug_guardpage_minorder=0"
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_CMDLINE_EXTEND
           
           # -----------------------------------------------------
-          # 2. ZAMANLAYICI & GÜÇ (HZ 300, BORE, THERMAL)
-          # -------------------------------------------------------
-          ##./scripts/config --file $CONFIG_FILE --enable CONFIG_SCHED_BORE
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_RCU_TRACE
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_100
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_250
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_HZ_300
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_500
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_HZ_1000
-          ./scripts/config --file $CONFIG_FILE --set-val CONFIG_HZ 300
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_NO_HZ_IDLE
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_NO_HZ_FULL
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_THERMAL_GOV_STEP_WISE
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_THERMAL_GOV_POWER_ALLOCATOR
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_THERMAL_DEFAULT_GOV_STEP_WISE
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_THERMAL_DEFAULT_GOV_POWER_ALLOCATOR
           
-          # -----------------------------------------------------
-          # 3. PERFORMANS: PREEMPTION & THIN LTO 
-          # -----------------------------------------------------     
-          # ============================================================
-           # CLANG THIN LTO ENTEGRASYONU
-          # ============================================================
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_ARCH_SUPPORTS_LTO_CLANG_THIN
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_HAS_LTO_CLANG
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG
-          # Alternatifleri (None ve Full) ZORLA Kapatıyoruz:
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_NONE
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_LTO_CLANG_FULL
-          # ThinLTO'yu ZORLA Açıyoruz:
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_LTO_CLANG_THIN
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_NONE
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_PREEMPT_VOLUNTARY
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT_COUNT
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPTION
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_PREEMPT_BUILD
-          
-          # -----------------------------------------------------
-          # 4. GİZLİLİK, AĞ & DEBUG KAPATMA
-          # -----------------------------------------------------          
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_WIREGUARD
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_OVERLAY_FS
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP_NF_TARGET_TTL
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP6_NF_TARGET_HL
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_IP6_NF_MATCH_HL      
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_TMPFS_POSIX_ACL
-          ./scripts/config --file $CONFIG_FILE --enable CONFIG_TMPFS_XATTR
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_REDUCED
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_COMPRESSED
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_SPLIT
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_DWARF4
-          ./scripts/config --file $CONFIG_FILE --disable CONFIG_DEBUG_INFO_DWARF5
           # -----------------------------------------------------
           # 5. KERNELSU & SUSFS MODÜLLERİ
           # -----------------------------------------------------
