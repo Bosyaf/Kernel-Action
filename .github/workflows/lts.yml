@@ -369,23 +369,148 @@ jobs:
           test -f out/usr/include/linux/unistd.h
           echo "✅ Kernel UAPI headers hazır."
       
+      
       - name: 8. Kernel Derleme (ZyC Clang)
         run: |
           cd common
           export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
 
-          # 6.1'de KLDFLAGS tanımsız; vmlinux linkine bağla (idempotent)
+          echo "===== TOOLCHAIN VERSION ====="
+          clang --version | head -n 1
+          ld.lld --version | head -n 1
+
+          echo
+          echo "===== TARGET SUPPORT ====="
+          if clang --print-targets | grep -qi AArch64; then
+            echo "AArch64: SUPPORTED"
+          else
+            echo "AArch64: UNSUPPORTED"
+          fi
+
+          echo
+          echo "===== SUPPORTED -march VALUES ====="
+          MARCH_LIST=""
+
+          for ARCH in \
+            armv8-a armv8.1-a armv8.2-a armv8.3-a \
+            armv8.4-a armv8.5-a armv8.6-a armv8.7-a \
+            armv8.8-a armv8.9-a armv9-a armv9.1-a \
+            armv9.2-a armv9.3-a armv9.4-a armv9.5-a; do
+
+            if clang --target=aarch64-linux-gnu -march="$ARCH" \
+              -x c -c /dev/null -o /tmp/march-test.o \
+              >/dev/null 2>&1; then
+              echo "$ARCH: SUPPORTED"
+              MARCH_LIST="$MARCH_LIST $ARCH"
+            else
+              echo "$ARCH: UNSUPPORTED"
+            fi
+          done
+
+          echo
+          echo "SUPPORTED MARCH LIST:$MARCH_LIST"
+
+          echo
+          echo "===== SUPPORTED -mtune VALUES ====="
+
+          clang --target=aarch64-linux-gnu --print-supported-cpus \
+            > /tmp/zyc-cpu-list.txt 2>&1 || true
+
+          CPU_LIST=$(awk '
+            /Available CPUs for this target:/ { found=1; next }
+            found && NF { print $1 }
+          ' /tmp/zyc-cpu-list.txt)
+
+          MTUNE=""
+
+          if [ -z "$CPU_LIST" ]; then
+            echo "CPU LIST: UNAVAILABLE"
+          else
+            for CPU in $CPU_LIST; do
+              if clang --target=aarch64-linux-gnu \
+                -march=armv9.2-a -mtune="$CPU" \
+                -x c -c /dev/null -o /tmp/mtune-test.o \
+                >/dev/null 2>&1; then
+                echo "$CPU: MTUNE SUPPORTED"
+              else
+                echo "$CPU: MTUNE UNSUPPORTED"
+              fi
+            done
+          fi
+
+          echo
+          echo "===== SELECTED CORTEX-A720 ====="
+
+          if clang --target=aarch64-linux-gnu \
+            -march=armv9.2-a -mtune=cortex-a720 \
+            -x c -c /dev/null -o /tmp/mtune-a720.o \
+            >/dev/null 2>&1; then
+            MTUNE="-mtune=cortex-a720"
+            echo "cortex-a720: SUPPORTED - WILL BE USED"
+          else
+            echo "cortex-a720: UNSUPPORTED - WILL NOT BE USED"
+          fi
+
+          echo
+          echo "===== COMPILER FLAG SUPPORT ====="
+
+          check_clang_flag() {
+            FLAG="$1"
+            if printf 'int main(void) { return 0; }\n' | \
+              clang --target=aarch64-linux-gnu \
+              -march=armv9.2-a -Werror=unknown-warning-option \
+              "$FLAG" -x c -c -o /tmp/flag-test.o - \
+              >/dev/null 2>&1; then
+              echo "$FLAG: SUPPORTED"
+            else
+              echo "$FLAG: UNSUPPORTED"
+            fi
+          }
+
+          if clang --target=aarch64-linux-gnu \
+            -march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3+rng \
+            -x c -c /dev/null -o /tmp/march-feature-test.o \
+            >/dev/null 2>&1; then
+            echo "Selected ARMv9.2 extensions: SUPPORTED"
+          else
+            echo "Selected ARMv9.2 extensions: UNSUPPORTED"
+          fi
+
+          check_clang_flag "-Wno-error"
+          check_clang_flag "-Wno-format"
+          check_clang_flag "-Wno-format-extra-args"
+          check_clang_flag "-Wno-constant-logical-operand"
+          check_clang_flag "-Wno-unused-variable"
+          check_clang_flag "-Wno-address-of-packed-member"
+
+          echo
+          echo "===== LINKER FLAG SUPPORT ====="
+
+          printf 'int main(void) { return 0; }\n' | \
+            clang --target=aarch64-linux-gnu \
+            -x c -c -o /tmp/link-test.o -
+
+          if ld.lld --icf=safe -o /tmp/link-test \
+            /tmp/link-test.o >/dev/null 2>&1; then
+            echo "--icf=safe: SUPPORTED"
+          else
+            echo "--icf=safe: UNSUPPORTED"
+          fi
+
+          if ld.lld -mllvm -import-instr-limit=50 \
+            -o /tmp/link-test /tmp/link-test.o \
+            >/dev/null 2>&1; then
+            echo "-mllvm -import-instr-limit=50: SUPPORTED"
+          else
+            echo "-mllvm -import-instr-limit=50: UNSUPPORTED"
+          fi
+
+          # 6.1'de KLDFLAGS tanimsiz; vmlinux linkine bagla (idempotent)
           grep -qF 'LDFLAGS_vmlinux += $(KLDFLAGS)' Makefile || \
             echo 'LDFLAGS_vmlinux += $(KLDFLAGS)' >> Makefile
 
-          # -mtune=cortex-a720 toolchain destekliyorsa ekle, desteklemiyorsa atla
-          MTUNE=""
-          if clang --target=aarch64-linux-gnu -march=armv9.2-a -mtune=cortex-a720 \
-              -c -x c /dev/null -o /dev/null 2>/dev/null; then
-            MTUNE="-mtune=cortex-a720"
-          fi
-
           BUILD_START=$(date +%s)
+
           make -j"$(nproc --all)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" \
@@ -404,9 +529,35 @@ jobs:
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
           echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> "$GITHUB_ENV"
 
-          # Flag'ler gerçekten linke girdi mi?
-          grep -o 'import-instr-limit=50' out/.vmlinux.cmd >/dev/null 2>&1 \
-            && echo "LINK_FLAGS_OK" || echo "LINK_FLAGS_YOK"
+          echo
+          echo "===== ACTUAL COMPILATION FLAG USAGE ====="
+
+          check_used_flag() {
+            FLAG="$1"
+            if grep -RFl --include='*.cmd' -- "$FLAG" out/ >/dev/null 2>&1; then
+              echo "$FLAG: USED"
+            else
+              echo "$FLAG: NOT FOUND"
+            fi
+          }
+
+          check_used_flag "-march=armv9.2-a"
+          check_used_flag "-mtune=cortex-a720"
+          check_used_flag "-Wno-error"
+          check_used_flag "-Wno-format"
+          check_used_flag "-Wno-format-extra-args"
+          check_used_flag "-Wno-constant-logical-operand"
+          check_used_flag "-Wno-unused-variable"
+          check_used_flag "-Wno-address-of-packed-member"
+
+          echo
+          echo "===== ACTUAL LINKER FLAG USAGE ====="
+
+          check_used_flag "--icf=safe"
+          check_used_flag "-import-instr-limit=50"
+
+          echo
+          echo "===== BUILD REPORT COMPLETE ====="
 
       - name: 9. AnyKernel3 Paketleme
         run: |
