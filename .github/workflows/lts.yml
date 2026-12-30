@@ -331,15 +331,14 @@ jobs:
           test -f out/usr/include/linux/unistd.h
           echo "✅ Kernel UAPI headers hazır."
            
+      
       - name: 8. Kernel Derleme (ZyC Clang)
         run: |
           cd common
           export PATH="$GITHUB_WORKSPACE/clang-zyc/bin:$PATH"
-
           echo "===== TOOLCHAIN VERSION ====="
           clang --version | head -n 1
           ld.lld --version | head -n 1
-
           echo
           echo "===== TARGET SUPPORT ====="
           if clang --print-targets | grep -qi AArch64; then
@@ -348,16 +347,13 @@ jobs:
             echo "AArch64: UNSUPPORTED"
             exit 1
           fi
-
           echo
           echo "===== SUPPORTED -march VALUES ====="
-
           for ARCH in \
             armv8-a armv8.1-a armv8.2-a armv8.3-a \
             armv8.4-a armv8.5-a armv8.6-a armv8.7-a \
             armv8.8-a armv8.9-a armv9-a armv9.1-a \
             armv9.2-a armv9.3-a armv9.4-a armv9.5-a; do
-
             if clang --target=aarch64-linux-gnu -march="$ARCH" \
               -x c -c /dev/null -o /tmp/march-test.o \
               >/dev/null 2>&1; then
@@ -368,13 +364,38 @@ jobs:
           done
 
           echo
-          echo "===== KCFLAGS SUPPORT TEST ====="
+          echo "===== INDIVIDUAL ARM64 FEATURE SUPPORT ====="
+          MARCH_FEATURES=(
+            simd lse aes sha2 crc dotprod i8mm fp16
+            fp16fml rdm fcma sha3 sm4
+          )
+          for FEATURE in "${MARCH_FEATURES[@]}"; do
+            if [ "$FEATURE" = "simd" ]; then
+              if clang --target=aarch64-linux-gnu \
+                -march=armv9.2-a \
+                -x c -c /dev/null -o /tmp/feature-test.o \
+                >/dev/null 2>&1; then
+                echo "+simd: SUPPORTED - ARMv9.2-A BASELINE"
+              else
+                echo "+simd: UNSUPPORTED"
+              fi
+            elif clang --target=aarch64-linux-gnu \
+              -march="armv9.2-a+$FEATURE" \
+              -x c -c /dev/null -o /tmp/feature-test.o \
+              >/dev/null 2>&1; then
+              echo "+$FEATURE: SUPPORTED"
+            else
+              echo "+$FEATURE: UNSUPPORTED"
+            fi
+          done
 
+          echo
+          echo "===== KCFLAGS SUPPORT TEST ====="
           KCFLAGS_LIST=()
+          MARCH_FLAG="-march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3+i8mm+fp16+fp16fml+rdm+fcma"
           KCFLAGS_TEST=(
             "-O2"
-            "-march=armv9.2-a+crypto+crc+dotprod+rcpc+lse+sha3"
-            "-falign-functions=32"
+            "$MARCH_FLAG"
             "-fomit-frame-pointer"
             "-fno-stack-protector"
             "-ffunction-sections"
@@ -390,7 +411,6 @@ jobs:
             "-Wno-unused-variable"
             "-Wno-address-of-packed-member"
           )
-
           for FLAG in "${KCFLAGS_TEST[@]}"; do
             if printf 'int test(void) { return 0; }\n' | \
               clang --target=aarch64-linux-gnu \
@@ -405,10 +425,8 @@ jobs:
           done
 
           printf -v KCFLAGS_STR '%s ' "${KCFLAGS_LIST[@]}"
-
           echo
           echo "===== KLDFLAGS SUPPORT TEST ====="
-
           KLDFLAGS_LIST=()
           KLDFLAGS_TEST=(
             "--gc-sections"
@@ -418,11 +436,9 @@ jobs:
             "--sort-common"
             "--no-warnings"
           )
-
           printf 'int main(void) { return 0; }\n' | \
             clang --target=aarch64-linux-gnu \
             -x c -c -o /tmp/link-test.o -
-
           for FLAG in "${KLDFLAGS_TEST[@]}"; do
             if ld.lld "$FLAG" -o /tmp/link-test \
               /tmp/link-test.o >/dev/null 2>&1; then
@@ -432,27 +448,19 @@ jobs:
               echo "$FLAG: UNSUPPORTED - NOT USED"
             fi
           done
-
           printf -v KLDFLAGS_STR '%s ' "${KLDFLAGS_LIST[@]}"
-
           echo
           echo "===== KLDFLAGS MAKEFILE INTEGRATION ====="
-
           grep -qF 'LDFLAGS_vmlinux += $(KLDFLAGS)' Makefile || \
             echo 'LDFLAGS_vmlinux += $(KLDFLAGS)' >> Makefile
-
           echo "KLDFLAGS will be passed to vmlinux linker."
-
           echo
           echo "===== FINAL COMPILER FLAGS ====="
           printf '%s\n' "$KCFLAGS_STR"
-
           echo
           echo "===== FINAL LINKER FLAGS ====="
           printf '%s\n' "$KLDFLAGS_STR"
-
           BUILD_START=$(date +%s)
-
           make -j"$(nproc --all)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CC="clang" LD="ld.lld" HOSTCC="clang" HOSTCXX="clang++" \
@@ -463,16 +471,12 @@ jobs:
             KCFLAGS="$KCFLAGS_STR" \
             KLDFLAGS="$KLDFLAGS_STR" \
             Image || { echo "❌ Image derleme HATASI!"; exit 1; }
-
           IMAGE_TIME=$(($(date +%s) - BUILD_START))
 
           echo "✅ Image derleme süresi: $((IMAGE_TIME/60)) dakika $((IMAGE_TIME%60)) saniye"
-
           echo "BOOTHASH=Galadriel-$(date +%s%N | cut -c1-10)" >> "$GITHUB_ENV"
-
           echo
           echo "===== ACTUAL COMPILATION FLAG USAGE ====="
-
           check_used_flag() {
             FLAG="$1"
             if grep -RFl --include='*.cmd' -- "$FLAG" out/ >/dev/null 2>&1; then
@@ -481,21 +485,43 @@ jobs:
               echo "$FLAG: NOT FOUND IN BUILD COMMANDS"
             fi
           }
-
           for FLAG in "${KCFLAGS_TEST[@]}"; do
             check_used_flag "$FLAG"
           done
 
           echo
-          echo "===== ACTUAL LINKER FLAG USAGE ====="
+          echo "===== ACTUAL ARM64 FEATURE BUILD REPORT ====="
+          if grep -RFl --include='*.cmd' -- "$MARCH_FLAG" out/ >/dev/null 2>&1; then
+            echo "COMBINED MARCH: FOUND IN BUILD COMMANDS"
+            echo "+simd: INCLUDED - ARMv9.2-A BASELINE"
+            echo "+lse: INCLUDED - EXISTING MARCH"
+            echo "+aes: INCLUDED - IMPLIED BY +crypto"
+            echo "+sha2: INCLUDED - IMPLIED BY +crypto"
+            echo "+crc: INCLUDED - EXISTING MARCH"
+            echo "+dotprod: INCLUDED - EXISTING MARCH"
+            echo "+i8mm: INCLUDED - ADDED"
+            echo "+fp16: INCLUDED - ADDED"
+            echo "+fp16fml: INCLUDED - ADDED"
+            echo "+rdm: INCLUDED - ADDED"
+            echo "+fcma: INCLUDED - ADDED"
+            echo "+sha3: INCLUDED - EXISTING MARCH"
+            echo "+sm4: INCLUDED - IMPLIED BY +crypto"
+            echo "PMULL: INCLUDED - IMPLIED BY +aes"
+            echo "SHA512: INCLUDED - IMPLIED BY +sha3"
+            echo "SM3: INCLUDED - IMPLIED BY +sm4"
+          else
+            echo "COMBINED MARCH: NOT FOUND IN BUILD COMMANDS"
+            echo "ARM64 FEATURES: BUILD USAGE NOT CONFIRMED"
+          fi
 
+          echo
+          echo "===== ACTUAL LINKER FLAG USAGE ====="
           for FLAG in "${KLDFLAGS_TEST[@]}"; do
             check_used_flag "$FLAG"
           done
-
           echo
           echo "===== BUILD REPORT COMPLETE ====="
-
+          
       - name: 9. AnyKernel3 Paketleme
         run: |
           cd ./AnyKernel3
