@@ -12,8 +12,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 420
     env:
-      KBUILD_BUILD_USER: "boss"
-      KBUILD_BUILD_HOST: "yaff"
+      KBUILD_BUILD_USER: "build-user"
+      KBUILD_BUILD_HOST: "build-host"
+      KBUILD_BUILD_TIMESTAMP: "Tue Aug  4 11:44:32 UTC 2026"
 
     steps:
       - name: Maximize Space
@@ -182,6 +183,44 @@ jobs:
             fi
           done
           echo "✅ Cerrahi script döngüsü tamamlandı."
+
+      - name: 6.1. HyperOS 4 Ghost Spoof & Module Bypass
+        run: |
+          cd common
+          echo "🎭 1. SUBLEVEL 193 -> 157 Hilesi Yapılıyor..."
+          sed -i 's/^SUBLEVEL = .*/SUBLEVEL = 157/' Makefile
+          
+          echo "🎭 2. scripts/setlocalversion eziliyor (Stock KMI Damgası)..."
+          cat << 'EOF' > scripts/setlocalversion
+          #!/bin/sh
+          printf '%s\n' "-android14-11-g14047afecd8b-ab16012876"
+          EOF
+          chmod +x scripts/setlocalversion
+          printf '%s\n' "-android14-11-g14047afecd8b-ab16012876" > .scmversion
+
+          echo "💉 3. kernel/module/version.c (CRC Bypass) Enjekte Ediliyor..."
+          python3 -c "
+          p = 'kernel/module/version.c'
+          with open(p, 'r') as f: lines = f.readlines()
+          idx = next(i for i, l in enumerate(lines) if 'bad_version:' in l)
+          for i in range(idx + 1, len(lines)):
+              if 'return 0;' in lines[i]:
+                  lines[i] = lines[i].replace('return 0;', 'return 1;', 1)
+                  break
+          with open(p, 'w') as f: f.writelines(lines)
+          print('✅ version.c bad_version return 1 yapıldı!')
+          "
+
+          echo "💉 4. kernel/module/main.c (Vermagic Bypass) Enjekte Ediliyor..."
+          python3 -c "
+          p = 'kernel/module/main.c'
+          with open(p, 'r') as f: c = f.read()
+          if 'same_magic' in c and 'return -ENOEXEC;' in c:
+              c = c.replace('return -ENOEXEC;', '/* bypass */ pr_warn(\"Bypassing vermagic for %s\n\", info->name);', 1)
+              with open(p, 'w') as f: f.write(c)
+              print('✅ main.c same_magic bypass yapıldı!')
+          "
+          
       - name: 7. Full Kernel Config & Derleme Hazırlığı
         run: |
           cd common
@@ -312,8 +351,8 @@ jobs:
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU_SUSFS_OPEN_REDIRECT
           ./scripts/config --file $CONFIG_FILE --enable CONFIG_KSU_SUSFS_SUS_MAP
           
-          # Localversion
-          ./scripts/config --file $CONFIG_FILE --set-str CONFIG_LOCALVERSION "-Nimrodel"
+          # Localversion (HyperOS 4 Stock Eşleşmesi)
+          ./scripts/config --file $CONFIG_FILE --set-str CONFIG_LOCALVERSION "-android14-11-g14047afecd8b-ab16012876"
           ./scripts/config --file $CONFIG_FILE --disable CONFIG_LOCALVERSION_AUTO
           sed -i 's/check_defconfig//' build.config.gki || true
           
